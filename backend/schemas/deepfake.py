@@ -11,6 +11,7 @@ from schemas.explanations import ExplanationBundle
 class MediaItem(BaseModel):
     id: str = Field(min_length=1, max_length=200)
     src: str = Field(min_length=1, max_length=2_100_000)
+    analysis_data_url: Optional[str] = Field(default=None, min_length=32, max_length=2_100_000)
     type: Literal["image", "video", "video_embed"]
     width: Optional[int] = None
     height: Optional[int] = None
@@ -20,6 +21,13 @@ class MediaItem(BaseModel):
     def bound_source(cls, value: str) -> str:
         if not value.startswith("data:") and len(value) > 4096:
             raise ValueError("Media URL exceeds 4096 characters.")
+        return value
+
+    @field_validator("analysis_data_url")
+    @classmethod
+    def validate_analysis_data_url(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and (not value.startswith("data:image/") or ";base64," not in value):
+            raise ValueError("analysis_data_url must be a base64-encoded image data URL.")
         return value
 
 

@@ -379,6 +379,26 @@
     </div>
   </div>
 
+  <div id="imageRegionDialog" class="region-dialog" hidden>
+    <section class="region-crop-card" role="dialog" aria-modal="true" aria-labelledby="imageRegionTitle">
+      <header class="region-crop-header">
+        <div><h3 id="imageRegionTitle">Chọn vùng cần quét</h3><p>Kéo chuột như công cụ Snip để khoanh vùng ảnh.</p></div>
+        <button type="button" id="cancelImageRegion" class="region-crop-close" aria-label="Đóng">×</button>
+      </header>
+      <div id="imageRegionStage" class="region-crop-stage">
+        <img id="imageRegionSource" alt="Ảnh đang chọn vùng quét" draggable="false" />
+        <div id="imageRegionSelection" class="region-crop-selection" hidden></div>
+      </div>
+      <footer class="region-crop-footer">
+        <small id="imageRegionHint">Đang tải ảnh…</small>
+        <div class="region-crop-actions">
+          <button type="button" id="clearImageRegion" disabled>Bỏ vùng · dùng toàn ảnh</button>
+          <button type="button" id="applyImageRegion" disabled>Dùng vùng đã chọn</button>
+        </div>
+      </footer>
+    </section>
+  </div>
+
   <script src="../vendor/ort/ort.min.js"></script>
   <script src="popup.js"></script>
 </body>

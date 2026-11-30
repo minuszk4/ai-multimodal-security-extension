@@ -47,6 +47,7 @@ Ngày 30/11/2026, extension được chạy trên Brave với backend local. Nh�
 - Đánh giá Phishing trên một tập website có nhãn độc lập, cân bằng theo loại trang và có snapshot HTML đại diện.
 - Kiểm tra riêng ảnh có hơn 10 khuôn mặt; adapter hiện chỉ chấm tối đa 10 mặt có hộp phát hiện lớn nhất.
 - Kiểm tra chéo Chrome/Edge, iframe cross-origin, DRM, video chưa tải và các kích thước màn hình.
+- Kiểm tra thao tác khoanh vùng ảnh trong scanner: tọa độ crop trên ảnh hiển thị, xác nhận request chỉ chứa crop, và kiểm tra ảnh có URL cần xác thực/cross-origin.
 - Chạy lại thủ công luồng Media Scanner trên trình duyệt sau khi chuyển tác vụ sang tab riêng; xác nhận popup đóng không hủy request và kết quả/XAI vẫn hiện sau khi quét xong.
 - Benchmark tối thiểu 100 trang và 50 video, có CPU/RAM, p50/p95, thời gian truyền và thời gian xử lý trên thiết bị đích.
 - Hiệu chuẩn ngưỡng Deepfake theo miền web và xây tập dữ liệu ghép cặp trước khi bật điểm Fusion.
