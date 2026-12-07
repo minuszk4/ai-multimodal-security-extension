@@ -35,6 +35,7 @@ htmlcov/
 /modulePhishing/data/openphish_community.txt
 /modulePhishing/data/openphish_community.txt.meta.json
 /backend/models/weights/*
+/moduleDeepfake/weights/hf_deepfake_v2_trial/
 !/backend/models/weights/PLACE_WEIGHTS_HERE.txt
 
 # Local editor, browser check, and report-generation artifacts

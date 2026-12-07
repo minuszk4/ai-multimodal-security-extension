@@ -1,0 +1,5 @@
+# Optional dependencies for the external Hugging Face detector trial.
+# Install PyTorch separately from the official selector to match the local CPU/GPU environment.
+transformers==4.49.0
+safetensors==0.5.3
+huggingface-hub==0.36.0
