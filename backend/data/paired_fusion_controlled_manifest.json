@@ -1,0 +1,27 @@
+{
+  "dataset_id": "controlled_phish360_hidf_dinov2_v1",
+  "design": "balanced factorial page-label x media-label composition",
+  "representative_of_live_web": false,
+  "calibration_sampling": "case_control",
+  "promotion_status": "READY_FOR_REVIEW_ONLY",
+  "rows": 600,
+  "rows_per_split": 150,
+  "unique_group_ids_across_splits": true,
+  "input_csv": "paired_fusion_controlled.csv",
+  "input_csv_sha256": "c5d30d4bc114a43a18ca04a53e9780962ccb25bfacbfad9b90811236779990c8",
+  "model_versions": {
+    "deepfake": "dinov2-vit-b14-frequency-hidf-gravex-segdeep-seed42",
+    "phishing": "tfidf_full-source-calibrated"
+  },
+  "sources": {
+    "page_records": "Phish360 structured snapshots, locally converted",
+    "media_predictions": "HiDF held-out image predictions from the DINOv2 Kaggle output"
+  },
+  "limitations": [
+    "Page snapshots and HiDF images were independently sourced and paired only for a controlled fusion stress test.",
+    "A pair does not assert that its image was present on its page.",
+    "The balanced case-control composition does not estimate live-web prevalence.",
+    "The output must not be used as a deployment-calibrated risk score.",
+    "This experimental result is not included in the thesis report."
+  ]
+}

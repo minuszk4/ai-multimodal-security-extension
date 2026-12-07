@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     # A fusion strategy is opt-in and must return validation/calibration metadata.
     # Leave disabled until a strategy has been validated against held-out data.
     fusion_strategy: str = "disabled"
+    fusion_artifact_path: Path = Path(__file__).resolve().parent / "models" / "fusion" / "paired_fusion.json"
     siglip2_model_dir: Path = Path(__file__).resolve().parent / "models" / "siglip2_base_patch16_224"
     dinov2_checkpoint_path: Path = (
         Path(__file__).resolve().parent.parent / "moduleDeepfake" / "weights" / "dinov2_frequency_selected.keras"
@@ -110,6 +111,15 @@ class Settings(BaseSettings):
             )
             self.dinov2_checkpoint_path = next(
                 (candidate.resolve() for candidate in candidates if candidate.is_file()),
+                candidates[1].resolve(),
+            )
+        if not self.fusion_artifact_path.is_absolute():
+            candidates = (
+                Path.cwd() / self.fusion_artifact_path,
+                Path(__file__).resolve().parent / self.fusion_artifact_path,
+            )
+            self.fusion_artifact_path = next(
+                (candidate.resolve() for candidate in candidates if candidate.parent.is_dir()),
                 candidates[1].resolve(),
             )
         if not self.siglip2_model_dir.is_absolute():

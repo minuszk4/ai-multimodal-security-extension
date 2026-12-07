@@ -1,0 +1,206 @@
+{
+  "schema_version": 1,
+  "strategy": "paired_logistic_platt_v1",
+  "validation_status": "READY_FOR_REVIEW",
+  "validation_dataset": "controlled_phish360_hidf_dinov2_v1",
+  "calibration_method": "Platt scaling on group-disjoint calibration split",
+  "calibration_population": {
+    "sampling": "case_control",
+    "meaning": "probability for the declared calibration cohort, not an unconditional web-wide rate"
+  },
+  "expected_model_versions": {
+    "deepfake": "dinov2-vit-b14-frequency-hidf-gravex-segdeep-seed42",
+    "phishing": "tfidf_full-source-calibrated"
+  },
+  "expected_score_types": {
+    "deepfake": "MODEL_SCORE_UNCALIBRATED",
+    "phishing": "CALIBRATED_PROBABILITY"
+  },
+  "logistic_model": {
+    "intercept": -2.2470175855617516,
+    "coefficients": [
+      2.30309121590342,
+      1.8829255032351548
+    ]
+  },
+  "platt_calibrator": {
+    "intercept": 1.2887379862614985,
+    "slope": 1.6794945829688441
+  },
+  "threshold": 0.854710599316074,
+  "threshold_policy": {
+    "target_selection_fpr": 0.05,
+    "selection": "maximum selection TPR under target FPR"
+  },
+  "training_data": {
+    "file_name": "paired_fusion_controlled.csv",
+    "sha256": "c5d30d4bc114a43a18ca04a53e9780962ccb25bfacbfad9b90811236779990c8",
+    "counts": {
+      "train": 150,
+      "calibration": 150,
+      "selection": 150,
+      "test": 150
+    },
+    "unique_groups": {
+      "train": 150,
+      "calibration": 150,
+      "selection": 150,
+      "test": 150
+    },
+    "group_disjoint": true,
+    "train_scores_must_be_out_of_fold": true,
+    "target_definition": "label = page_label OR media_label; media_label covers selected media only",
+    "media_aggregation": "maximum score over selected images, one to ten images"
+  },
+  "calibration_metrics": {
+    "n": 150,
+    "real": 38,
+    "risk": 112,
+    "roc_auc": 0.8778195488721804,
+    "average_precision": 0.9515024198461592,
+    "brier_score": 0.11449465885029216,
+    "threshold": 0.854710599316074,
+    "accuracy": 0.6933333333333334,
+    "precision": 0.9459459459459459,
+    "recall": 0.625,
+    "f1": 0.7526881720430108,
+    "fpr": 0.10526315789473684,
+    "fpr_upper_95": 0.22489858159282952,
+    "tpr": 0.625,
+    "confusion_matrix": {
+      "tn": 34,
+      "fp": 4,
+      "fn": 42,
+      "tp": 70
+    },
+    "group_disjoint": true
+  },
+  "selection_metrics": {
+    "n": 150,
+    "real": 38,
+    "risk": 112,
+    "roc_auc": 0.9499530075187971,
+    "average_precision": 0.9792257367140657,
+    "brier_score": 0.08238892707967939,
+    "threshold": 0.854710599316074,
+    "accuracy": 0.6533333333333333,
+    "precision": 0.9838709677419355,
+    "recall": 0.5446428571428571,
+    "f1": 0.7011494252873564,
+    "fpr": 0.02631578947368421,
+    "fpr_upper_95": 0.11885412270056077,
+    "tpr": 0.5446428571428571,
+    "confusion_matrix": {
+      "tn": 37,
+      "fp": 1,
+      "fn": 51,
+      "tp": 61
+    },
+    "group_disjoint": true,
+    "baseline_roc_auc": {
+      "deepfake_only": 0.8489191729323309,
+      "phishing_only": 0.7621005639097744,
+      "score_max": 0.9668703007518797
+    },
+    "negative_groups": 38,
+    "false_positive_groups": 1,
+    "group_fpr": 0.02631578947368421,
+    "group_fpr_upper_95": 0.11885412270056077,
+    "label_quadrants": {
+      "00": {
+        "n": 38,
+        "mean_score": 0.2668184935810166,
+        "alert_rate": 0.02631578947368421
+      },
+      "01": {
+        "n": 37,
+        "mean_score": 0.8515887132670081,
+        "alert_rate": 0.5405405405405406
+      },
+      "10": {
+        "n": 37,
+        "mean_score": 0.6136216348598628,
+        "alert_rate": 0.10810810810810811
+      },
+      "11": {
+        "n": 38,
+        "mean_score": 0.9747268089997106,
+        "alert_rate": 0.9736842105263158
+      }
+    },
+    "media_count_strata": {
+      "1": {
+        "n": 150,
+        "roc_auc": 0.9499530075187971
+      }
+    }
+  },
+  "test_metrics": {
+    "n": 150,
+    "real": 38,
+    "risk": 112,
+    "roc_auc": 0.9591165413533835,
+    "average_precision": 0.9848019493782747,
+    "brier_score": 0.07532505464287938,
+    "threshold": 0.854710599316074,
+    "accuracy": 0.68,
+    "precision": 0.9848484848484849,
+    "recall": 0.5803571428571429,
+    "f1": 0.7303370786516854,
+    "fpr": 0.02631578947368421,
+    "fpr_upper_95": 0.11885412270056077,
+    "tpr": 0.5803571428571429,
+    "confusion_matrix": {
+      "tn": 37,
+      "fp": 1,
+      "fn": 47,
+      "tp": 65
+    },
+    "group_disjoint": true,
+    "baseline_roc_auc": {
+      "deepfake_only": 0.8677161654135338,
+      "phishing_only": 0.7932330827067668,
+      "score_max": 0.9746240601503758
+    },
+    "negative_groups": 38,
+    "false_positive_groups": 1,
+    "group_fpr": 0.02631578947368421,
+    "group_fpr_upper_95": 0.11885412270056077,
+    "label_quadrants": {
+      "00": {
+        "n": 38,
+        "mean_score": 0.2584600346383994,
+        "alert_rate": 0.02631578947368421
+      },
+      "01": {
+        "n": 37,
+        "mean_score": 0.8512308865264129,
+        "alert_rate": 0.5135135135135135
+      },
+      "10": {
+        "n": 37,
+        "mean_score": 0.6681623960749038,
+        "alert_rate": 0.21621621621621623
+      },
+      "11": {
+        "n": 38,
+        "mean_score": 0.9737541164747633,
+        "alert_rate": 1.0
+      }
+    },
+    "media_count_strata": {
+      "1": {
+        "n": 150,
+        "roc_auc": 0.9591165413533835
+      }
+    }
+  },
+  "promotion_gates": {
+    "requested": false,
+    "passed": false,
+    "min_test_roc_auc": 0.8,
+    "max_test_fpr": 0.05,
+    "fpr_gate_metric": "one-sided exact 95% upper bound on negative group alert rate"
+  },
+  "created_at_utc": "2026-12-07T13:06:03.081347+00:00"
+}
