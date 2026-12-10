@@ -17,6 +17,22 @@ function isMeaningfulAltText(text) {
   return !GENERIC_ALT_LABELS.has(cleaned.toLowerCase());
 }
 
+function extractMediaLabel(el) {
+  if (!el) return '';
+  const candidates = [
+    el.getAttribute?.('alt'),
+    el.getAttribute?.('aria-label'),
+    el.getAttribute?.('title'),
+    el.dataset?.title,
+    el.closest?.('figure')?.querySelector?.('figcaption')?.innerText,
+  ];
+  for (const raw of candidates) {
+    const cleaned = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (cleaned && !/^(?:https?:)?\/\//i.test(cleaned)) return cleaned.slice(0, 120);
+  }
+  return '';
+}
+
 // ── Thu thập Media Items ────────────────────────────────
 function collectMediaItems() {
   const media = [];
@@ -71,7 +87,7 @@ function collectMediaItems() {
         type: 'image',
         width: img.naturalWidth || width,
         height: img.naturalHeight || height,
-        alt: img.alt || '',
+        alt: extractMediaLabel(img),
         context_text: (caption || altText || nearby).slice(0, 240),
         context_source: contextSource,
         action_text: actionText,
@@ -91,8 +107,9 @@ function collectMediaItems() {
     const sources = Array.from(vid.querySelectorAll('source')).map(source => source.src).filter(Boolean);
     media.push({
       id: vidId,
-      src: vid.currentSrc || vid.src,
+      src: vid.currentSrc || vid.src || sources[0] || '',
       thumbnail: vid.poster || '',
+      title: extractMediaLabel(vid),
       type: 'video',
       duration: Number.isFinite(vid.duration) ? vid.duration : null,
       sources,
@@ -106,6 +123,7 @@ function collectMediaItems() {
       media.push({
         id: `iframe_${i}`,
         src,
+        title: extractMediaLabel(frame),
         type: 'video_embed',
       });
     }
@@ -172,8 +190,7 @@ async function seekVideoForCapture(id, timestamp, segmentStart, segmentEnd) {
       video.addEventListener('error', onError, { once: true });
     });
   }
-  // Seeking can be sampled from the decoded video frame; waiting for animation
-  // frames here would stall when the source tab is in the background.
+
   if (video.currentTime < segmentStart || video.currentTime > segmentEnd) {
     throw new Error('Không thể tua chính xác tới frame nằm trong đoạn đã chọn.');
   }
@@ -213,17 +230,22 @@ async function captureVideoFrameForAnalysis(id, timestamp, segmentStart, segment
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
     blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82));
   } catch (error) {
-    throw new Error(`Trình duyệt chặn đọc frame trực tiếp từ video (có thể do CORS/DRM): ${error.message}`);
+    throw new Error('Trình duyệt chặn đọc frame video (có thể do CORS/DRM): ' + error.message);
   }
-  if (!blob) throw new Error('Không mã hóa được frame video.');
+  if (!blob) throw new Error('Không mã hóa được frame video (có thể do CORS/DRM).');
   const dataUrl = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
     reader.onerror = () => reject(new Error('Không thể đọc frame video đã chụp.'));
     reader.readAsDataURL(blob);
   });
-  return { ok: true, data_url: dataUrl, timestampSeconds: position.timestampSeconds,
-    width: canvas.width, height: canvas.height };
+  return {
+    ok: true,
+    data_url: dataUrl,
+    timestampSeconds: position.timestampSeconds,
+    width: canvas.width,
+    height: canvas.height,
+  };
 }
 
 async function restoreVideoAfterCapture(id) {
@@ -245,6 +267,7 @@ function readVideoMetadata(id) {
   return {
     duration: Number.isFinite(video.duration) ? video.duration : null,
     thumbnail: video.poster || '',
+    title: extractMediaLabel(video),
     src: video.currentSrc || video.src || Array.from(video.querySelectorAll('source')).map(source => source.src).find(Boolean) || '',
     width: video.videoWidth,
     height: video.videoHeight,
@@ -290,10 +313,12 @@ function collectDomFeatures() {
         url.pathname = '/';
         url.search = '';
         url.hash = '';
-        return { href: url.href.slice(0, 512), query_parameter_count: queryParameterCount,
+        return {
+          href: url.href.slice(0, 512), query_parameter_count: queryParameterCount,
           path_length: pathLength, path_depth: pathDepth,
           text: (a.innerText || a.getAttribute('aria-label') || '').trim().slice(0, 120),
-          rel: (a.rel || '').slice(0, 80), target: (a.target || '').slice(0, 40) };
+          rel: (a.rel || '').slice(0, 80), target: (a.target || '').slice(0, 40)
+        };
       } catch { return null; }
     }).filter(Boolean),
     external_form_count: Array.from(document.querySelectorAll('form[action]')).filter(form => {
@@ -375,10 +400,10 @@ function publishChangedMedia() {
   clearTimeout(mediaObserverTimer);
   mediaObserverTimer = setTimeout(() => {
     const media = collectMediaItems();
-    const signature = JSON.stringify(media.map(({ id, src, type, width, height, duration, context_text, context_source, action_text, dom_relation, dom_container_type, direct_action_link, same_action_container }) => ({ id, src, type, width, height, duration, context_text, context_source, action_text, dom_relation, dom_container_type, direct_action_link, same_action_container })));
+    const signature = JSON.stringify(media.map(({ id, src, type, width, height, duration, context_text, action_text, same_action_container }) => ({ id, src, type, width, height, duration, context_text, action_text, same_action_container })));
     if (signature === lastPublishedMediaSignature) return;
     lastPublishedMediaSignature = signature;
-    chrome.runtime.sendMessage({ action: 'mediaItemsChanged', media }).catch(() => {});
+    chrome.runtime.sendMessage({ action: 'mediaItemsChanged', media }).catch(() => { });
   }, 700);
 }
 
@@ -404,7 +429,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.action === 'getMediaItems') {
     const media = collectMediaItems();
-    lastPublishedMediaSignature = JSON.stringify(media.map(({ id, src, type, width, height, duration, context_text, context_source, action_text, dom_relation, dom_container_type, direct_action_link, same_action_container }) => ({ id, src, type, width, height, duration, context_text, context_source, action_text, dom_relation, dom_container_type, direct_action_link, same_action_container })));
+    lastPublishedMediaSignature = JSON.stringify(media.map(({ id, src, type, width, height, duration, context_text, action_text, same_action_container }) => ({ id, src, type, width, height, duration, context_text, action_text, same_action_container })));
     sendResponse({ media });
   }
   if (msg.action === 'getVideoMetadata') {
@@ -442,71 +467,148 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     sendResponse({ dom: collectDomFeatures() });
   }
   if (msg.action === 'showWarningBanner') {
-    showPageWarningBanner(msg.payload || {});
+    renderFloatingWarningBanner(msg.payload || {});
     sendResponse({ ok: true });
   }
   if (msg.action === 'hideWarningBanner') {
-    hidePageWarningBanner();
+    removeFloatingWarningBanner();
     sendResponse({ ok: true });
   }
   return true;
 });
 
-const WARNING_BANNER_ID = 'aiweb-warning-banner';
+const WARNING_BANNER_HOST_ID = 'ai-web-guard-banner-host';
 
-function hidePageWarningBanner() {
-  const existing = document.getElementById(WARNING_BANNER_ID);
-  if (existing) existing.remove();
+function removeFloatingWarningBanner() {
+  document.getElementById(WARNING_BANNER_HOST_ID)?.remove();
 }
 
-function showPageWarningBanner(payload = {}) {
-  if (!document.body && !document.documentElement) return;
-  hidePageWarningBanner();
+function renderFloatingWarningBanner(payload = {}) {
+  removeFloatingWarningBanner();
+  const rootTarget = document.documentElement || document.body;
+  if (!rootTarget) return;
 
-  const level = payload.level === 'danger' ? 'danger' : 'warning';
-  const banner = document.createElement('aside');
-  banner.id = WARNING_BANNER_ID;
-  banner.setAttribute('role', 'alert');
-  banner.style.cssText = [
-    'position:fixed',
-    'top:14px',
-    'right:14px',
-    'max-width:410px',
-    'z-index:2147483647',
-    'padding:12px 14px',
-    'border-radius:10px',
-    'font-family:system-ui,-apple-system,Segoe UI,sans-serif',
-    'font-size:13px',
-    'line-height:1.45',
-    'color:#f8fafc',
-    `background:${level === 'danger' ? '#1f1018' : '#1f1810'}`,
-    `border:1.5px solid ${level === 'danger' ? '#f43f5e' : '#f59e0b'}`,
-    'box-shadow:0 12px 30px rgba(0,0,0,0.42)',
-  ].join(';');
+  const isDanger = payload.level !== 'warning';
+  const palette = isDanger
+    ? {
+        bg: '#fff5f5',
+        fg: '#2f1417',
+        border: '#efb8be',
+        accent: '#c33d4b',
+        accentHover: '#a8323e',
+        titleFg: '#8c232f',
+        metaFg: '#6e353b',
+        summaryFg: '#3f1d21',
+        closeBorder: '#e6c0c5',
+        closeHover: '#fdebed',
+      }
+    : {
+        bg: '#fffbeb',
+        fg: '#451a03',
+        border: '#fde68a',
+        accent: '#d97706',
+        accentHover: '#b45309',
+        titleFg: '#92400e',
+        metaFg: '#78350f',
+        summaryFg: '#451a03',
+        closeBorder: '#fcd34d',
+        closeHover: '#fef3c7',
+      };
 
-  const header = document.createElement('div');
-  header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;';
+  const host = document.createElement('div');
+  host.id = WARNING_BANNER_HOST_ID;
+  host.style.cssText = 'all:initial;position:fixed;top:16px;right:16px;z-index:2147483647;max-width:360px;width:calc(100vw - 32px);';
 
-  const title = document.createElement('strong');
-  title.style.cssText = `font-size:13px;color:${level === 'danger' ? '#fda4af' : '#fcd34d'};`;
-  title.textContent = String(payload.title || 'Cảnh báo theo đồ thị bằng chứng DOM');
+  const shadow = host.attachShadow({ mode: 'closed' });
+  const style = document.createElement('style');
+  style.textContent = `
+    .card {
+      font-family: Inter, "Segoe UI", system-ui, sans-serif;
+      background: ${palette.bg};
+      color: ${palette.fg};
+      border: 1px solid ${palette.border};
+      border-left: 4px solid ${palette.accent};
+      border-radius: 12px;
+      padding: 12px 14px;
+      box-shadow: 0 14px 32px rgba(28, 12, 16, 0.22);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      line-height: 1.45;
+    }
+    .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0;
+      background: ${palette.accent}; color: #fff; font-size: 12px; font-weight: 800;
+    }
+    .title { font-size: 13px; font-weight: 700; color: ${palette.titleFg}; }
+    .close-btn {
+      border: 1px solid ${palette.closeBorder}; background: #fff; color: ${palette.metaFg};
+      border-radius: 7px; width: 24px; height: 24px; cursor: pointer;
+      font-size: 12px; line-height: 1; flex-shrink: 0;
+    }
+    .close-btn:hover { background: ${palette.closeHover}; }
+    .meta { font-size: 11px; color: ${palette.metaFg}; font-weight: 600; word-break: break-word; }
+    .summary { font-size: 12px; color: ${palette.summaryFg}; margin: 0; }
+    .actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .ack-btn {
+      border: none; background: ${palette.accent}; color: #fff;
+      border-radius: 8px; padding: 6px 12px; font-size: 11px; font-weight: 600;
+      cursor: pointer;
+    }
+    .ack-btn:hover { background: ${palette.accentHover}; }
+  `;
+
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.setAttribute('role', 'alert');
+
+  const head = document.createElement('div');
+  head.className = 'head';
+
+  const titleWrap = document.createElement('div');
+  titleWrap.className = 'title-wrap';
+  const badge = document.createElement('span');
+  badge.className = 'badge';
+  badge.textContent = '!';
+  const title = document.createElement('span');
+  title.className = 'title';
+  title.textContent = payload.title || 'Cảnh báo rủi ro trang web';
+  titleWrap.append(badge, title);
 
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
-  closeBtn.textContent = 'Đóng';
-  closeBtn.style.cssText = 'background:transparent;border:1px solid rgba(255,255,255,0.28);color:#e2e8f0;border-radius:6px;padding:2px 8px;font-size:11px;cursor:pointer;';
-  closeBtn.addEventListener('click', hidePageWarningBanner);
-
-  header.append(title, closeBtn);
+  closeBtn.className = 'close-btn';
+  closeBtn.setAttribute('aria-label', 'Đóng cảnh báo');
+  closeBtn.textContent = '✕';
+  closeBtn.addEventListener('click', removeFloatingWarningBanner);
+  head.append(titleWrap, closeBtn);
 
   const meta = document.createElement('div');
-  meta.style.cssText = 'font-size:11.5px;color:#cbd5e1;margin-bottom:4px;font-weight:600;';
-  meta.textContent = [payload.domain, payload.scoreText].filter(Boolean).join(' · ');
+  meta.className = 'meta';
+  const parts = [];
+  if (payload.domain) parts.push(`Tên miền: ${payload.domain}`);
+  if (payload.scoreText) parts.push(`Điểm rủi ro: ${payload.scoreText}`);
+  meta.textContent = parts.join(' · ');
 
-  const summary = document.createElement('div');
-  summary.style.cssText = 'font-size:12px;color:#e2e8f0;';
-  summary.textContent = String(payload.summary || 'Phát hiện tín hiệu rủi ro cần kiểm tra trước khi đăng nhập hoặc giao dịch.');
+  const summary = document.createElement('p');
+  summary.className = 'summary';
+  summary.textContent = payload.summary || 'Trang web này có dấu hiệu rủi ro cao. Hãy kiểm tra kỹ trước khi nhập thông tin nhạy cảm.';
 
-  banner.append(header, meta, summary);
-  (document.body || document.documentElement).appendChild(banner);
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+  const ackBtn = document.createElement('button');
+  ackBtn.type = 'button';
+  ackBtn.className = 'ack-btn';
+  ackBtn.textContent = 'Đã hiểu';
+  ackBtn.addEventListener('click', removeFloatingWarningBanner);
+  actions.appendChild(ackBtn);
+
+  card.append(head);
+  if (parts.length) card.append(meta);
+  card.append(summary, actions);
+  shadow.append(style, card);
+  rootTarget.appendChild(host);
 }

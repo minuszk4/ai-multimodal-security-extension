@@ -1,5 +1,5 @@
 /**
- * AI Web — Service Worker (MV3)
+ * TrustLens AI — Service Worker (MV3)
  * Background process: quản lý tab events, badge, messaging
  */
 
@@ -7,27 +7,27 @@ const RELATION_GRAPH_BADGE_MAP = {
   STRUCTURAL_CONVERGENCE: {
     text: '?',
     color: '#f59e0b',
-    title: 'AI Web · Đồ thị DOM: có đường bằng chứng cấu trúc mạnh',
+    title: 'TrustLens AI · Đồ thị DOM: có đường bằng chứng cấu trúc mạnh',
   },
   BRANCH_CONVERGENCE: {
     text: '?',
     color: '#f59e0b',
-    title: 'AI Web · Hai nhánh cùng có tín hiệu; chưa thấy đường DOM ảnh–CTA',
+    title: 'TrustLens AI · Hai nhánh cùng có tín hiệu; chưa thấy đường DOM ảnh–CTA',
   },
   BRANCH_CONVERGENCE_NO_LINKED_ACTION: {
     text: '?',
     color: '#f59e0b',
-    title: 'AI Web · Hai nhánh cùng có tín hiệu; chưa thấy đường DOM ảnh–CTA',
+    title: 'TrustLens AI · Hai nhánh cùng có tín hiệu; chưa thấy đường DOM ảnh–CTA',
   },
   REVIEW_RELATIONAL_SUPPORT: {
     text: '?',
     color: '#f59e0b',
-    title: 'AI Web · Đồ thị DOM: liên hệ ảnh–CTA cần được xem xét',
+    title: 'TrustLens AI · Đồ thị DOM: liên hệ ảnh–CTA cần được xem xét',
   },
   SINGLE_MODALITY_SIGNAL: {
     text: '?',
     color: '#f59e0b',
-    title: 'AI Web · Chỉ một nhánh có tín hiệu',
+    title: 'TrustLens AI · Chỉ một nhánh có tín hiệu',
   },
 };
 
@@ -39,7 +39,7 @@ function getBadgeSpecFromFusionState(state = {}) {
       return {
         text: '?',
         color: '#f59e0b',
-        title: 'AI Web · Nhánh Phishing ghi nhận tín hiệu rủi ro',
+        title: 'TrustLens AI · Nhánh Phishing ghi nhận tín hiệu rủi ro',
       };
     }
     return null;
@@ -49,7 +49,7 @@ function getBadgeSpecFromFusionState(state = {}) {
     return {
       text: '✓',
       color: '#10b981',
-      title: 'AI Web · Hai nhánh hoàn tất; đồ thị DOM chưa thấy tín hiệu hội tụ',
+      title: 'TrustLens AI · Hai nhánh hoàn tất; đồ thị DOM chưa thấy tín hiệu hội tụ',
     };
   }
   return RELATION_GRAPH_BADGE_MAP[decision] || null;
@@ -59,7 +59,7 @@ function applyBadgeSpec(tabId, spec) {
   if (!tabId || typeof chrome === 'undefined' || !chrome.action) return;
   if (!spec) {
     chrome.action.setBadgeText({ tabId, text: '' });
-    if (chrome.action.setTitle) chrome.action.setTitle({ tabId, title: 'AI Web' });
+    if (chrome.action.setTitle) chrome.action.setTitle({ tabId, title: 'TrustLens AI' });
     return;
   }
   chrome.action.setBadgeBackgroundColor({ tabId, color: spec.color });
@@ -97,7 +97,7 @@ if (typeof chrome !== 'undefined' && chrome.tabs?.onUpdated) {
     if (changeInfo.status === 'loading') {
       applyBadgeSpec(tabId, null);
       // Xoá cache khi navigate sang trang mới
-      chrome.storage.local.remove([`result_${tabId}`, `result_v2_${tabId}`]);
+      chrome.storage.local.remove([`result_${tabId}`, `result_v2_${tabId}`, `media_scan_v2_${tabId}`]);
     }
   });
 }

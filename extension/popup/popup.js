@@ -31,6 +31,7 @@ const CONFIG = {
 // ============================================================
 const State = {
   currentUrl: '',
+  currentTitle: '',
   scanMode: 'full',
   isScanning: false,
   mediaItems: [],
@@ -38,7 +39,6 @@ const State = {
   mediaMode: 'image',
   mediaFilter: '',
   selectedImages: new Set(),
-  imageRegions: new Map(),
   selectedVideo: null,
   mediaResults: new Map(),
   mediaAbortController: null,
@@ -51,6 +51,7 @@ const State = {
   mediaStatuses: new Map(),
   mediaStartedAt: 0,
   mediaSegment: null,
+  deepfakeDetailTab: 'scanner',
   scannerTabMode: false,
   scannerTabId: null,
   mediaTimer: null,
@@ -62,7 +63,7 @@ const State = {
     autoScan: false,
     showXai: true,
     riskThreshold: CONFIG.RISK_THRESHOLD,
-    deepfakeDetector: '',
+    deepfakeDetector: 'dinov2_frequency',
   },
 };
 
@@ -72,7 +73,6 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
     State.mediaItems = message.media;
     const liveIds = new Set(message.media.map(item => item.id));
     State.selectedImages = new Set([...State.selectedImages].filter(id => liveIds.has(id)));
-    State.imageRegions = new Map([...State.imageRegions].filter(([id]) => liveIds.has(id)));
     if (State.selectedVideo && !liveIds.has(State.selectedVideo)) State.selectedVideo = null;
     const scanner = document.getElementById('deepfakeDetailContent');
     if (scanner?.querySelector('.scanner-panel')) renderMediaScanner();
@@ -196,14 +196,16 @@ function buildSafePagePayload(pageUrl, domFeatures = {}, htmlSnapshot = '') {
   parsed.hash = '';
   const safeDom = { ...(domFeatures || {}), page_url_metrics: metrics };
   delete safeDom.page_text;
-  return { url: parsed.origin + '/', model_url: modelUrl.href, dom: safeDom,
-    html_snapshot: String(htmlSnapshot || '').slice(0, 1_000_000) };
+  return {
+    url: parsed.origin + '/', model_url: modelUrl.href, dom: safeDom,
+    html_snapshot: String(htmlSnapshot || '').slice(0, 1_000_000)
+  };
 }
 
 function confirmRemotePageSubmission(includeMedia = false) {
   let endpoint;
   try { endpoint = new URL(State.settings.apiEndpoint); }
-  catch { throw new Error('API Endpoint khong hop le.'); }
+  catch { throw new Error('API Endpoint không hợp lệ.'); }
   const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
   if (localHosts.has(endpoint.hostname)) return true;
   const mediaNotice = includeMedia ? ' và media bạn đã chọn' : '';
@@ -215,7 +217,7 @@ function confirmRemoteMediaSubmission(mediaType) {
   try { endpoint = new URL(State.settings.apiEndpoint); }
   catch { throw new Error('API Endpoint không hợp lệ.'); }
   if (['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)) return true;
-  return window.confirm(`Tiện ích sẽ gửi ${mediaType} cùng địa chỉ trang đã rút gọn (chỉ tên miền) tới API từ xa để phân tích. Không gửi cookie hoặc giá trị trường nhập. Bạn có đồng ý tiếp tục?`);
+  return window.confirm(`Tiện ích sẽ gửi ${mediaType} bạn đã chọn cùng địa chỉ trang đã rút gọn (chỉ tên miền) tới API từ xa để phân tích. Không gửi cookie hoặc giá trị trường nhập. Bạn có đồng ý tiếp tục?`);
 }
 
 function redactPhishingResultForStorage(result) {
@@ -273,8 +275,10 @@ const ApiService = {
     const res = await fetch(`${State.settings.apiEndpoint}${CONFIG.ENDPOINTS.deepfake}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Scan-Session-ID': sessionId },
-      body: JSON.stringify({ url: safePage.url, media: mediaItems,
-        detector_model: State.settings.deepfakeDetector || undefined }),
+      body: JSON.stringify({
+        url: safePage.url, media: mediaItems,
+        detector_model: State.settings.deepfakeDetector || undefined,
+      }),
       signal: combineRequestTimeout(signal),
     });
     const payload = await res.json();
@@ -291,8 +295,9 @@ const ApiService = {
     const res = await fetch(`${State.settings.apiEndpoint}${CONFIG.ENDPOINTS.videoDeepfake}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: safePage.url,
-        detector_model: State.settings.deepfakeDetector || undefined, ...payload }),
+      body: JSON.stringify({
+        url: safePage.url, detector_model: State.settings.deepfakeDetector || undefined, ...payload,
+      }),
       signal: combineRequestTimeout(signal),
     });
     const body = await res.json();
@@ -318,8 +323,10 @@ const ApiService = {
     const res = await fetch(`${State.settings.apiEndpoint}${CONFIG.ENDPOINTS.phishing}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: safePage.url, model_url: safePage.model_url,
-        content: pageContent, html_snapshot: safePage.html_snapshot, dom: safePage.dom }),
+      body: JSON.stringify({
+        url: safePage.url, model_url: safePage.model_url,
+        content: pageContent, html_snapshot: safePage.html_snapshot, dom: safePage.dom
+      }),
       signal: AbortSignal.timeout(65000),
     });
     const body = await res.json();
@@ -337,9 +344,11 @@ const ApiService = {
     const res = await fetch(`${State.settings.apiEndpoint}${CONFIG.ENDPOINTS.fusion}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: safePage.url, model_url: safePage.model_url, media: mediaItems,
+      body: JSON.stringify({
+        url: safePage.url, model_url: safePage.model_url, media: mediaItems,
         detector_model: State.settings.deepfakeDetector || undefined,
-        content: pageData.content || '', html_snapshot: safePage.html_snapshot, dom: safePage.dom }),
+        content: pageData.content || '', html_snapshot: safePage.html_snapshot, dom: safePage.dom
+      }),
       signal: AbortSignal.timeout(65000),
     });
     const body = await res.json();
@@ -366,14 +375,70 @@ function isRetryableScanError(error) {
 // ============================================================
 // RISK HELPERS
 // ============================================================
-function getRiskLevel(score) {
-  if (score >= 70) return 'danger';
-  if (score >= 40) return 'warning';
-  return 'safe';
+function getRiskThresholds() {
+  const raw = Number(State.settings.riskThreshold);
+  const danger = Number.isFinite(raw) ? Math.min(90, Math.max(50, raw)) : CONFIG.RISK_THRESHOLD;
+  const warning = Math.min(40, Math.max(20, danger - 20));
+  return { danger, warning };
 }
 
 function isCalibratedScoreType(scoreType) {
-  return ['CALIBRATED_RISK_SCORE', 'CALIBRATED_PROBABILITY'].includes(String(scoreType || ''));
+  return ['CALIBRATED_RISK_SCORE', 'CALIBRATED_PROBABILITY'].includes(scoreType);
+}
+
+function getScanButtonLabel(mode) {
+  return ({
+    full: 'Kiểm tra tất cả',
+    phishing: 'Kiểm tra trang web',
+    deepfake: 'Chọn ảnh/video',
+  })[mode] || 'Kiểm tra tất cả';
+}
+
+function getRiskLevel(score) {
+  const { danger, warning } = getRiskThresholds();
+  if (score >= danger) return 'danger';
+  if (score >= warning) return 'warning';
+  return 'safe';
+}
+
+function getPipelineStatusLabel(status) {
+  return ({
+    COMPLETED: 'Đã hoàn tất', PARTIAL: 'Kết quả chưa đầy đủ', NO_DATA: 'Chưa đủ dữ liệu', MODEL_NOT_CONFIGURED: 'Bộ phân tích chưa sẵn sàng',
+    MODEL_ERROR: 'Đã xảy ra lỗi khi phân tích', PROCESSING: 'Đang kiểm tra', MOCK: 'Kết quả thử nghiệm', CANCELLED: 'Đã dừng', API_UNAVAILABLE: 'Không kết nối được dịch vụ',
+    UNAVAILABLE: 'Hiện chưa khả dụng', UNVALIDATED: 'Kết quả chưa được kiểm chứng', VALIDATED: 'Đã được kiểm chứng', NOT_AVAILABLE: 'Chưa có dữ liệu', UNKNOWN: 'Chưa xác định',
+    COMPLETED_WITH_WARNINGS: 'Hoàn tất nhưng còn lưu ý'
+  })[status] || String(status || 'Chưa rõ trạng thái');
+}
+
+function isVerificationInterstitial(title) {
+  return /just a moment|attention required|checking your browser|verify you are human|security check/i.test(String(title || ''));
+}
+
+function getRiskLabel(score) {
+  const { danger, warning } = getRiskThresholds();
+  if (score >= danger) return 'Rủi ro cao';
+  if (score >= warning) return 'Cần chú ý';
+  return 'Rủi ro thấp';
+}
+
+function getScoreColor(score) {
+  const { danger, warning } = getRiskThresholds();
+  if (score >= danger) return 'score-danger';
+  if (score >= warning) return 'score-warning';
+  return 'score-safe';
+}
+
+function getBarClass(score) {
+  const { danger, warning } = getRiskThresholds();
+  if (score >= danger) return 'bar-danger';
+  if (score >= warning) return 'bar-warning';
+  return 'bar-safe';
+}
+
+function getXaiColor(weight, direction) {
+  if (direction === 'negative') return `rgba(16,185,129,${0.3 + weight * 0.7})`;
+  if (weight > 0.3) return `rgba(244,63,94,${0.3 + weight * 0.7})`;
+  return `rgba(245,158,11,${0.3 + weight * 0.7})`;
 }
 
 const RELATION_GRAPH_DECISION_POLICY = {
@@ -446,23 +511,6 @@ function getRelationGraphDecision(fusionResult = {}) {
   return { decision, ...RELATION_GRAPH_DECISION_POLICY[decision] };
 }
 
-function notifyScanCompleteBadge(tabId, fusion = null, phishingResult = null) {
-  if (!tabId || typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return;
-  const heuristic = phishingResult?.heuristic_analysis;
-  const phishingThreat = !fusion && phishingResult && (
-    String(phishingResult.classification || '').toUpperCase() === 'PHISHING'
-    || heuristic?.public_url_feed_match === true
-    || heuristic?.risk_level === 'CRITICAL'
-  );
-  chrome.runtime.sendMessage({
-    action: 'scanComplete',
-    tabId,
-    fusionStatus: fusion?.status || 'NO_DATA',
-    multimodalDecision: fusion?.multimodal_fusion?.decision || null,
-    phishingDecision: phishingThreat ? 'PHISHING_SIGNAL' : null,
-  }).catch(() => { });
-}
-
 function hasCalibratedPhishingDanger(phishingResult, threshold) {
   if (!phishingResult || phishingResult.status !== 'COMPLETED') return false;
   if (isCalibratedScoreType(phishingResult.score_type)
@@ -480,7 +528,7 @@ function hasCalibratedPhishingDanger(phishingResult, threshold) {
 }
 
 function selectImagesForScan(media = [], limit = MAX_SCAN_IMAGES) {
-  const candidates = media
+  const candidates = (media || [])
     .filter(item => item?.type === 'image' && item.src)
     .map((item, index) => {
       const w = Number(item.width) || 0;
@@ -501,78 +549,6 @@ function selectImagesForScan(media = [], limit = MAX_SCAN_IMAGES) {
     || (a.index - b.index)
   ));
   return candidates.slice(0, limit).map(({ item }) => item);
-}
-
-function syncPageWarningBanner(tabId, pageUrl, phishingResult = null, fusionResult = null) {
-  if (!tabId || typeof chrome === 'undefined' || !chrome.tabs?.sendMessage) return;
-  const threshold = Number(State.settings.riskThreshold) || CONFIG.RISK_THRESHOLD;
-  let domain = '';
-  try { domain = new URL(pageUrl).hostname; } catch { domain = ''; }
-
-  const relationGraphPolicy = getRelationGraphDecision(fusionResult);
-  const relationGraphIntervention = Boolean(relationGraphPolicy?.shouldWarnPage);
-
-  const phCalibratedDanger = hasCalibratedPhishingDanger(phishingResult, threshold);
-
-  const heuristic = phishingResult?.heuristic_analysis;
-  const feedHit = heuristic?.public_url_feed_match === true;
-  const heuristicCritical = heuristic && (heuristic.risk_level === 'CRITICAL'
-    || (Number.isFinite(Number(heuristic.score)) && Number(heuristic.score) >= threshold));
-
-  if (relationGraphIntervention || phCalibratedDanger || feedHit || heuristicCritical) {
-    const scoreText = relationGraphIntervention
-      ? `${relationGraphPolicy.badge} (đồ thị DOM)`
-      : phCalibratedDanger
-        ? `${Number(phishingResult.overall_score).toFixed(0)}/100`
-        : `${Number(heuristic.score).toFixed(0)}/100 (sơ bộ)`;
-    const level = (feedHit || phCalibratedDanger || heuristicCritical || relationGraphPolicy?.bannerLevel === 'danger')
-      ? 'danger' : 'warning';
-    const title = relationGraphIntervention
-      ? 'Cảnh báo theo đồ thị bằng chứng DOM'
-      : 'Cảnh báo rủi ro trang web';
-    const summary = feedHit
-      ? 'Địa chỉ trang khớp với danh sách trang lừa đảo công khai. Không nên nhập mật khẩu, mã OTP hay thông tin thanh toán.'
-      : relationGraphIntervention
-        ? relationGraphPolicy.summary
-        : 'Phát hiện nhiều dấu hiệu rủi ro cao trên trang này. Hãy kiểm tra kỹ tên miền trước khi đăng nhập hoặc giao dịch.';
-    chrome.tabs.sendMessage(tabId, {
-      action: 'showWarningBanner',
-      payload: { level, title, domain, scoreText, summary },
-    }).catch(() => { });
-  } else {
-    chrome.tabs.sendMessage(tabId, { action: 'hideWarningBanner' }).catch(() => { });
-  }
-}
-
-function getPipelineStatusLabel(status) {
-  return ({ COMPLETED: 'Hoàn tất', PARTIAL: 'Phân tích một phần', NO_DATA: 'Thiếu dữ liệu đầu vào', MODEL_NOT_CONFIGURED: 'Chưa cấu hình model',
-    MODEL_ERROR: 'Model gặp lỗi', PROCESSING: 'Đang xử lý', MOCK: 'MOCK · kiểm thử tích hợp', CANCELLED: 'Đã hủy', API_UNAVAILABLE: 'API không khả dụng',
-    UNAVAILABLE: 'Không khả dụng', UNVALIDATED: 'Chưa được kiểm định', VALIDATED: 'Đã được kiểm định', NOT_AVAILABLE: 'Chưa có dữ liệu', UNKNOWN: 'Chưa xác định',
-    COMPLETED_WITH_WARNINGS: 'Hoàn tất kèm cảnh báo' })[status] || String(status || 'Chưa rõ trạng thái');
-}
-
-function getRiskLabel(score) {
-  if (score >= 70) return 'Rủi ro cao';
-  if (score >= 40) return 'Cần chú ý';
-  return 'Rủi ro thấp';
-}
-
-function getScoreColor(score) {
-  if (score >= 70) return 'score-danger';
-  if (score >= 40) return 'score-warning';
-  return 'score-safe';
-}
-
-function getBarClass(score) {
-  if (score >= 70) return 'bar-danger';
-  if (score >= 40) return 'bar-warning';
-  return 'bar-safe';
-}
-
-function getXaiColor(weight, direction) {
-  if (direction === 'negative') return `rgba(16,185,129,${0.3 + weight * 0.7})`;
-  if (weight > 0.3) return `rgba(244,63,94,${0.3 + weight * 0.7})`;
-  return `rgba(245,158,11,${0.3 + weight * 0.7})`;
 }
 
 // ============================================================
@@ -647,6 +623,7 @@ const UI = {
     if (title) {
       title.textContent = String(tab?.title || '').trim() || 'Chưa có tiêu đề trang';
       title.title = title.textContent;
+      State.currentTitle = title.textContent;
     }
   },
 
@@ -654,14 +631,14 @@ const UI = {
     const badge = document.getElementById('riskBadge');
     const urlDot = document.getElementById('urlStatusDot');
 
-    badge.textContent = 'Đang quét...';
-    badge.className = 'risk-badge';
+    badge.textContent = 'Đang kiểm tra';
     badge.title = '';
+    badge.className = 'risk-badge';
     document.getElementById('gaugeValue').textContent = '--';
-    const gaugeMax = document.querySelector('.risk-score-max');
+    const gaugeMax = document.getElementById('gaugeMax');
     if (gaugeMax) gaugeMax.textContent = '/ 100';
     document.getElementById('riskStatusDot').className = 'status-dot analyzing';
-    document.getElementById('riskStatusText').textContent = 'Đang phân tích trang...';
+    document.getElementById('riskStatusText').textContent = 'Đang xem xét trang và nội dung…';
     document.getElementById('riskCard').className = 'risk-card';
     document.getElementById('riskCircle').className = 'risk-score-circle';
     urlDot.className = 'url-status';
@@ -674,7 +651,10 @@ const UI = {
 
     // Reset ring
     const ring = document.getElementById('ringFill');
-    if (ring) ring.style.strokeDashoffset = '238.76';
+    if (ring) {
+      ring.setAttribute('stroke', 'url(#ringGrad)');
+      ring.style.strokeDashoffset = '238.76';
+    }
 
     ['deepfake', 'phishing'].forEach(m => {
       document.getElementById(`${m}Status`).innerHTML = '<div class="status-dot analyzing"></div>';
@@ -690,18 +670,43 @@ const UI = {
       && Number.isFinite(result.overall_score) ? result.overall_score : null;
     const df = branchScore(deepfakeResult);
     const ph = branchScore(phishingResult);
-    const statusLabel = getPipelineStatusLabel(fusionResult.status || 'MODEL_NOT_CONFIGURED');
+    const combined = fusionResult.fusion_score_available === true
+      && fusionResult.assessment_status === 'VALIDATED'
+      && fusionResult.fusion_validation_status === 'VALIDATED'
+      && fusionResult.status === 'COMPLETED'
+      && ['CALIBRATED_RISK_SCORE', 'CALIBRATED_PROBABILITY'].includes(fusionResult.score_type)
+      && Number.isFinite(fusionResult.combined_score)
+      ? fusionResult.combined_score : null;
+    const assessmentStatus = fusionResult.assessment_status || fusionResult.status || 'MODEL_NOT_CONFIGURED';
+    const statusLabel = ({
+      UNVALIDATED: 'Đánh giá tổng hợp chưa được kiểm định', UNAVAILABLE: 'Đánh giá tổng hợp không khả dụng',
+      VALIDATED: 'Đánh giá tổng hợp đã kiểm định', ERROR: 'Lỗi đánh giá tổng hợp',
+    })[assessmentStatus] || getPipelineStatusLabel(assessmentStatus);
     const riskCard = document.getElementById('riskCard');
     const badge = document.getElementById('riskBadge');
     const dot = document.getElementById('riskStatusDot');
     const text = document.getElementById('riskStatusText');
-    const gaugeMax = document.querySelector('.risk-score-max');
+    const gaugeMax = document.getElementById('gaugeMax') || document.querySelector('.risk-score-max');
     const circle = document.getElementById('riskCircle');
     const ring = document.getElementById('ringFill');
-    document.getElementById('urlStatusDot').className = 'url-status';
     const relationGraphPolicy = getRelationGraphDecision(fusionResult);
-    if (relationGraphPolicy) {
-      const gradMap = { safe: 'url(#ringGradSafe)', warning: 'url(#ringGradWarn)', danger: 'url(#ringGradDanger)' };
+    const gradMap = { safe: 'url(#ringGradSafe)', warning: 'url(#ringGradWarn)', danger: 'url(#ringGradDanger)' };
+    document.getElementById('urlStatusDot').className = 'url-status';
+    if (combined !== null) {
+      const suppliedLevel = String(fusionResult.risk_level || '').toLowerCase();
+      const level = ['safe', 'warning', 'danger'].includes(suppliedLevel) ? suppliedLevel : getRiskLevel(combined);
+      const riskLabel = ({ safe: 'Rủi ro thấp', low: 'Rủi ro thấp', warning: 'Cần chú ý', medium: 'Cần chú ý', danger: 'Rủi ro cao', high: 'Rủi ro cao', critical: 'Rủi ro nghiêm trọng' })[suppliedLevel]
+        || fusionResult.risk_level || getRiskLabel(combined);
+      riskCard.className = `risk-card ${level}`;
+      badge.className = `risk-badge ${level}`;
+      badge.textContent = riskLabel;
+      badge.title = riskLabel;
+      document.getElementById('urlStatusDot').className = `url-status ${level}`;
+      dot.className = `status-dot ${level}`;
+      text.textContent = `${riskLabel}. Hãy xem các dấu hiệu bên dưới để biết thêm.`;
+      if (gaugeMax) gaugeMax.textContent = '/ 100';
+      animateRing(combined, level);
+    } else if (relationGraphPolicy) {
       riskCard.className = `risk-card ${relationGraphPolicy.level}`;
       badge.className = `risk-badge ${relationGraphPolicy.level}`;
       badge.textContent = relationGraphPolicy.badge;
@@ -717,30 +722,53 @@ const UI = {
         ring.style.strokeDashoffset = String(238.76 * (1 - relationGraphPolicy.ringPercent / 100));
       }
     } else {
-      riskCard.className = 'risk-card';
-      badge.className = 'risk-badge';
-      badge.textContent = statusLabel;
-      badge.title = statusLabel;
-      dot.className = `status-dot ${fusionResult.status === 'PROCESSING' ? 'analyzing' : 'idle'}`;
-      text.textContent = fusionResult.recommendation || statusLabel;
-      document.getElementById('gaugeValue').textContent = '--';
-      if (gaugeMax) gaugeMax.textContent = 'đồ thị DOM';
-      circle.className = 'risk-score-circle';
-      if (ring) ring.style.strokeDashoffset = '238.76';
+      const completedCount = [df, ph].filter(v => v !== null).length;
+      if (completedCount > 0 && ['UNVALIDATED', 'PARTIAL', 'UNAVAILABLE'].includes(assessmentStatus)) {
+        riskCard.className = 'risk-card complete';
+        badge.className = 'risk-badge complete';
+        badge.textContent = completedCount === 2 ? 'Đã phân tích riêng' : 'Xong 1 nhánh';
+        badge.title = statusLabel;
+        dot.className = 'status-dot complete';
+        text.textContent = completedCount === 2
+          ? 'Đã kiểm tra xong 2 nhánh độc lập. Xem điểm từng mô-đun bên dưới.'
+          : 'Đã kiểm tra xong 1 nhánh khả dụng. Xem chi tiết mô-đun bên dưới.';
+        document.getElementById('gaugeValue').textContent = `${completedCount}/2`;
+        if (gaugeMax) gaugeMax.textContent = 'nhánh đã quét';
+        circle.className = 'risk-score-circle complete';
+        if (ring) {
+          ring.setAttribute('stroke', 'url(#ringGrad)');
+          ring.style.strokeDashoffset = String(238.76 * (1 - completedCount / 2));
+        }
+      } else {
+        riskCard.className = 'risk-card';
+        badge.className = 'risk-badge';
+        badge.textContent = statusLabel;
+        badge.title = statusLabel;
+        dot.className = `status-dot ${fusionResult.status === 'PROCESSING' ? 'analyzing' : 'idle'}`;
+        text.textContent = fusionResult.overall_assessment?.summary || fusionResult.recommendation || (fusionResult.status === 'PROCESSING' ? 'Đang kiểm tra, vui lòng chờ một chút…' : 'Chưa đủ thông tin để đưa ra đánh giá chung.');
+        document.getElementById('gaugeValue').textContent = '--';
+        if (gaugeMax) gaugeMax.textContent = '/ 100';
+        circle.className = 'risk-score-circle';
+        if (ring) ring.style.strokeDashoffset = '238.76';
+      }
     }
-    for (const [name, score] of [['deepfake', df], ['phishing', ph]]) {
+    for (const [name, score, branchResult] of [['deepfake', df, deepfakeResult], ['phishing', ph, phishingResult]]) {
       const value = document.getElementById(`${name}SubVal`);
       const bar = document.getElementById(`${name}SubBar`);
       if (score === null) {
-        value.textContent = getPipelineStatusLabel((name === 'deepfake' ? deepfakeResult : phishingResult).status || 'NO_DATA');
+        value.textContent = getPipelineStatusLabel(branchResult?.status || 'NO_DATA');
         value.className = 'sub-score-val';
+        bar.className = 'progress-fill';
+        bar.style.background = '';
         bar.style.width = '0%';
       } else {
+        const calibrated = isCalibratedScoreType(branchResult?.score_type);
+        const branchLevel = getRiskLevel(score);
         value.textContent = score.toFixed(1);
-        value.className = 'sub-score-val';
+        value.className = calibrated ? `sub-score-val score-${branchLevel}` : 'sub-score-val';
         bar.style.width = `${score}%`;
-        bar.className = 'progress-fill';
-        bar.style.background = 'var(--indigo)';
+        bar.className = calibrated ? `progress-fill fill-${branchLevel}` : 'progress-fill';
+        bar.style.background = calibrated ? '' : 'var(--indigo)';
       }
     }
   },
@@ -750,29 +778,48 @@ const UI = {
       && ['MODEL_SCORE_UNCALIBRATED', 'CALIBRATED_RISK_SCORE', 'CALIBRATED_PROBABILITY'].includes(result?.score_type)
       && Number.isFinite(result?.overall_score) ? result.overall_score : null;
     const label = score === null
-      ? `${getPipelineStatusLabel(result?.status || 'MODEL_NOT_CONFIGURED')}${name === 'phishing' && result?.heuristic_analysis ? ' · chỉ có luật heuristic' : ''}`
-      : `${score.toFixed(1)}/100 · điểm model`;
-    document.getElementById('riskCard').className = 'risk-card';
-    document.getElementById('riskBadge').className = 'risk-badge';
+      ? `${getPipelineStatusLabel(result?.status || 'MODEL_NOT_CONFIGURED')}${name === 'phishing' && result?.heuristic_analysis ? ' · kiểm tra dấu hiệu cơ bản' : ''}`
+      : name === 'phishing' ? 'Riêng trang web' : 'Riêng ảnh & video';
+    document.getElementById('riskCard').className = score !== null ? 'risk-card complete' : 'risk-card';
+    document.getElementById('riskBadge').className = score !== null ? 'risk-badge complete' : 'risk-badge';
     document.getElementById('riskBadge').textContent = label;
-    document.getElementById('riskCircle').className = 'risk-score-circle';
-    document.getElementById('riskStatusDot').className = 'status-dot idle';
-    document.getElementById('riskStatusText').textContent = 'Điểm từ một mô-đun; chưa có đánh giá tổng hợp.';
-    document.getElementById('gaugeValue').textContent = '--';
-    const gaugeMax = document.querySelector('.risk-score-max');
-    if (gaugeMax) gaugeMax.textContent = '/ 100';
-    document.getElementById('ringFill').style.strokeDashoffset = '238.76';
+    document.getElementById('riskStatusDot').className = score !== null ? 'status-dot complete' : 'status-dot idle';
+    document.getElementById('riskStatusText').textContent = name === 'phishing' && isVerificationInterstitial(State.currentTitle)
+      ? 'Trang hiện chỉ hiển thị bước xác minh/bảo vệ. Kết quả có thể không phản ánh trang gốc.'
+      : name === 'phishing'
+        ? 'Đây là kết quả riêng của trang web, chưa có đánh giá chung.'
+        : 'Đây là kết quả riêng của ảnh/video, chưa có đánh giá chung.';
+    const gaugeMax = document.getElementById('gaugeMax');
+    const ring = document.getElementById('ringFill');
+    const circle = document.getElementById('riskCircle');
+    if (score !== null) {
+      if (gaugeMax) gaugeMax.textContent = '/ 100';
+      const calibrated = isCalibratedScoreType(result?.score_type);
+      animateRing(score, calibrated ? getRiskLevel(score) : 'complete');
+    } else {
+      document.getElementById('gaugeValue').textContent = '--';
+      if (gaugeMax) gaugeMax.textContent = '/ 100';
+      circle.className = 'risk-score-circle';
+      if (ring) ring.style.strokeDashoffset = '238.76';
+    }
     for (const branch of ['deepfake', 'phishing']) {
       const selected = branch === name;
       const value = document.getElementById(`${branch}SubVal`);
       const bar = document.getElementById(`${branch}SubBar`);
       value.textContent = selected && score !== null ? score.toFixed(0) : selected ? getPipelineStatusLabel(result?.status || 'MODEL_NOT_CONFIGURED') : '--';
       if (selected && score !== null) {
-        value.className = 'sub-score-val';
+        const calibrated = isCalibratedScoreType(result?.score_type);
+        const branchLevel = getRiskLevel(score);
+        value.className = calibrated ? `sub-score-val score-${branchLevel}` : 'sub-score-val';
         bar.style.width = `${score}%`;
+        bar.className = calibrated ? `progress-fill fill-${branchLevel}` : 'progress-fill';
+        bar.style.background = calibrated ? '' : 'var(--indigo)';
+      } else {
+        value.className = 'sub-score-val';
         bar.className = 'progress-fill';
-        bar.style.background = 'var(--indigo)';
-      } else bar.style.width = '0%';
+        bar.style.background = '';
+        bar.style.width = '0%';
+      }
     }
   },
 
@@ -780,18 +827,21 @@ const UI = {
     const score = result.status === 'COMPLETED'
       && ['MODEL_SCORE_UNCALIBRATED', 'CALIBRATED_RISK_SCORE', 'CALIBRATED_PROBABILITY'].includes(result.score_type)
       && Number.isFinite(result.overall_score) ? result.overall_score : null;
-    const level = 'idle';
+    const calibrated = score !== null && isCalibratedScoreType(result.score_type);
+    const level = score !== null && calibrated ? getRiskLevel(score) : result.status === 'COMPLETED' ? 'complete' : 'idle';
     const card = document.getElementById('deepfakeCard');
     card.className = `module-card ${level}`;
     document.getElementById('deepfakeStatus').innerHTML = `<div class="status-dot ${result.status === 'PROCESSING' ? 'analyzing' : level}"></div>`;
-    const heatmap = (result.items || []).flatMap(item => item.artifacts || []).find(value => typeof value === 'string' && value.startsWith('data:image/jpeg;base64,'));
-    const heatmapView = heatmap ? `<img src="${escapeHtml(heatmap)}" alt="Bản đồ Grad-CAM" style="display:block;max-width:100%;max-height:180px;margin:8px auto;border-radius:8px" />` : '';
+    const hasHeatmap = (result.items || []).flatMap(item => item.artifacts || []).some(value => typeof value === 'string' && value.startsWith('data:image/jpeg;base64,'));
+    const heatmapNote = hasHeatmap ? '<div class="module-extra-note">Có bản đồ Grad-CAM trong chi tiết</div>' : '';
+    const barClass = calibrated ? `mini-bar-fill ${getBarClass(score)}` : 'mini-bar-fill';
+    const barStyle = calibrated ? `width:${score}%` : `width:${score}%;background:var(--indigo)`;
     document.getElementById('deepfakeCount').textContent = score === null
       ? getPipelineStatusLabel(result.status || 'NO_DATA')
       : `${result.media_count ?? 0} mục · ${result.flagged_count ?? 0} bị gắn cờ${result.status === 'MOCK' ? ' · MOCK' : ''}`;
     document.getElementById('deepfakeBody').innerHTML = score === null
       ? `<div class="module-idle-state">${escapeHtml(result.error || getPipelineStatusLabel(result.status || 'NO_DATA'))}</div>`
-      : `<div class="module-score-display"><span class="module-score-val">${score.toFixed(1)}</span><span class="module-score-label">Điểm model / 100 · ${escapeHtml(result.classification || 'chưa phân loại')}</span></div><div class="mini-bar"><div class="mini-bar-fill" style="width:${score}%;background:var(--indigo)"></div></div>${heatmapView}`;
+      : `<div class="module-score-display"><span class="module-score-val">${score.toFixed(1)}</span><span class="module-score-label">Điểm phân tích / 100 · ${escapeHtml(result.classification || 'chưa phân loại')}</span></div><div class="mini-bar"><div class="${barClass}" style="${barStyle}"></div></div>${heatmapNote}`;
   },
 
   renderPhishingModule(result = {}) {
@@ -799,58 +849,133 @@ const UI = {
       && ['MODEL_SCORE_UNCALIBRATED', 'CALIBRATED_RISK_SCORE', 'CALIBRATED_PROBABILITY'].includes(result.score_type)
       && Number.isFinite(result.overall_score) ? result.overall_score : null;
     const heuristic = result.heuristic_analysis;
-    const level = 'idle';
+    const calibrated = score !== null && isCalibratedScoreType(result.score_type);
+    const level = score !== null && calibrated ? getRiskLevel(score) : result.status === 'COMPLETED' ? 'complete' : 'idle';
+    const barClass = calibrated ? `mini-bar-fill ${getBarClass(score)}` : 'mini-bar-fill';
+    const barStyle = calibrated ? `width:${score}%` : `width:${score}%;background:var(--indigo)`;
     document.getElementById('phishingCard').className = `module-card ${level}`;
     document.getElementById('phishingStatus').innerHTML = `<div class="status-dot ${result.status === 'PROCESSING' ? 'analyzing' : level}"></div>`;
     document.getElementById('phishingSignals').textContent = score === null
       ? `${getPipelineStatusLabel(result.status || 'NO_DATA')}${heuristic ? ` · ${result.rule_indicators?.length || 0} dấu hiệu theo luật` : ''}`
       : `${result.signals_count ?? 0} tín hiệu${result.status === 'MOCK' ? ' · MOCK' : ''}`;
     document.getElementById('phishingBody').innerHTML = score === null
-      ? `<div class="module-idle-state">${escapeHtml(result.error || getPipelineStatusLabel(result.status || 'NO_DATA'))}</div>${heuristic && Number.isFinite(Number(heuristic.score)) ? `<div class="module-score-display"><span class="module-score-val">${Number(heuristic.score).toFixed(0)}</span><span class="module-score-label">Điểm heuristic / 100 · ${escapeHtml(heuristic.risk_level || 'tạm thời')} · không phải xác suất hay điểm model</span></div><div class="empty-detail-desc">${escapeHtml(heuristic.disclaimer || 'Điểm thấp không đủ để kết luận trang an toàn.')}</div>` : ''}`
-      : `<div class="module-score-display"><span class="module-score-val">${score.toFixed(1)}</span><span class="module-score-label">Điểm model / 100 · ${escapeHtml(result.classification || 'chưa phân loại')}</span></div><div class="mini-bar"><div class="mini-bar-fill" style="width:${score}%;background:var(--indigo)"></div></div>`;
+      ? `<div class="module-idle-state">${escapeHtml(result.error || getPipelineStatusLabel(result.status || 'NO_DATA'))}</div>${heuristic && Number.isFinite(Number(heuristic.score)) ? `<div class="module-score-display"><span class="module-score-val">${Number(heuristic.score).toFixed(0)}</span><span class="module-score-label">Mức cảnh báo sơ bộ / 100 · ${escapeHtml(heuristic.risk_level || 'tạm thời')}</span></div><div class="empty-detail-desc">${escapeHtml(heuristic.disclaimer || 'Điểm thấp không đủ để kết luận trang an toàn.')}</div>` : ''}`
+      : `<div class="module-score-display"><span class="module-score-val">${score.toFixed(1)}</span><span class="module-score-label">Điểm phân tích / 100 · ${escapeHtml(result.classification || 'chưa phân loại')}</span></div><div class="mini-bar"><div class="${barClass}" style="${barStyle}"></div></div>`;
   },
 
   renderXAI(deepfakeResult, phishingResult, fusionResult = {}) {
-    if (!State.settings.showXai) return;
-
     const panel = document.getElementById('xaiPanel');
+    if (!State.settings.showXai) {
+      panel.style.display = 'none';
+      return;
+    }
+
     panel.style.display = 'block';
     const container = document.getElementById('xaiFactors');
-    const bundleMarkup = (title, bundle, source) => {
-      if (!bundle) return '';
-      const items = Array.isArray(bundle.items) ? bundle.items : [];
-      const status = escapeHtml(getPipelineStatusLabel(bundle.status || 'NOT_AVAILABLE'));
-      const rows = items.map(item => {
-        const evidence = (item.evidence || []).map(value => `<div class="signal-desc">${escapeHtml(value)}</div>`).join('');
-        const contribution = Number.isFinite(item.contribution)
-          ? `<div class="signal-desc">Mức đóng góp do model cung cấp: ${item.contribution} ${escapeHtml(item.contribution_scale || '')}</div>` : '';
-        return `<div class="xai-factor"><div class="xai-factor-name">${escapeHtml(item.name)} <span style="color:var(--text-muted);font-size:9px">[${escapeHtml(source)}]</span></div>${evidence}${contribution}</div>`;
-      }).join('');
-      return `<div class="detail-section"><div class="detail-section-title">${escapeHtml(title)} · ${status}${bundle.method ? ` · ${escapeHtml(bundle.method)}` : ''}</div>${rows || `<div class="empty-detail-desc">${escapeHtml(bundle.message || 'Model chưa trả về bằng chứng giải thích khả dụng.')}</div>`}${(bundle.limitations || []).map(value => `<div class="empty-detail-desc">${escapeHtml(value)}</div>`).join('')}</div>`;
+    const renderHighlight = (item, fallbackTag) => {
+      const badge = formatXaiBadge(item, fallbackTag);
+      const evidenceLines = (item.evidence || []).slice(0, 2)
+        .map(value => `<div class="signal-desc">${escapeHtml(value)}</div>`).join('');
+      return `<div class="xai-factor"><div class="xai-factor-header"><span class="xai-factor-name">${escapeHtml(item.name)}</span>${badge}</div>${evidenceLines}</div>`;
     };
-    const relation = fusionResult.media_relation || {};
-    const joint = fusionResult.multimodal_fusion || {};
+
+    const dfItems = Array.isArray(deepfakeResult?.explanation?.items) ? deepfakeResult.explanation.items : [];
+    const phModelItems = Array.isArray(phishingResult?.model_explanation?.items) ? phishingResult.model_explanation.items : [];
+    const phRuleItems = Array.isArray(phishingResult?.rule_explanation?.items) ? phishingResult.rule_explanation.items : [];
+
+    const sortedModelItems = [...phModelItems].sort((a, b) => Math.abs(Number(b.contribution) || 0) - Math.abs(Number(a.contribution) || 0));
+    const sortedRuleItems = [...phRuleItems].sort((a, b) => (Number(b.rule_points) || 0) - (Number(a.rule_points) || 0));
+
+    const dfFallbackTag = item => {
+      if (!item?.scope) return 'Ảnh & video';
+      const scoped = State.mediaItems.find(m => m.id === item.scope) || { id: item.scope };
+      return getMediaDisplayName(scoped);
+    };
+
+    const highlights = [
+      ...dfItems.slice(0, 2).map(item => renderHighlight(item, dfFallbackTag(item))),
+      ...sortedRuleItems.slice(0, 2).map(item => renderHighlight(item, 'Quy tắc')),
+      ...sortedModelItems.slice(0, 2).map(item => renderHighlight(item, 'AI Trang web')),
+    ];
+
+    const totalAvailable = dfItems.length + phModelItems.length + phRuleItems.length;
+    const fusionNote = fusionResult?.overall_assessment?.summary || fusionResult?.recommendation;
+    const relation = fusionResult?.media_relation || {};
+    const joint = fusionResult?.multimodal_fusion;
     const decisionNames = {
       STRUCTURAL_CONVERGENCE: 'Có đường bằng chứng DOM mạnh',
       REVIEW_RELATIONAL_SUPPORT: 'Liên kết DOM cần xem xét',
       BRANCH_CONVERGENCE: 'Hai nhánh cùng cảnh báo; chưa thấy liên kết ảnh–hành động',
+      BRANCH_CONVERGENCE_NO_LINKED_ACTION: 'Hai nhánh cùng cảnh báo; chưa thấy liên kết ảnh–hành động',
       NO_JOINT_SUPPORT: 'Chưa đủ tín hiệu ghép cặp',
       SINGLE_MODALITY_SIGNAL: 'Chỉ một modality có tín hiệu',
       NO_CONVERGING_EVIDENCE: 'Chưa có tín hiệu hội tụ',
     };
-    const jointRows = (joint.media_evidence || []).map(item => {
+    const jointRows = (joint?.media_evidence || []).map(item => {
+      const score = item.deepfake_score == null ? '' : ` (${escapeHtml(String(item.deepfake_score))}/100)`;
       const graphEdges = (item.evidence_graph?.edges || []).map(edge => `${edge.type}:${edge.evidence}`).join(' → ');
-      return `<div class="signal-desc">Ảnh ${escapeHtml(item.media_id)} · Deepfake: ${item.deepfake_flag ? 'có cờ' : 'không có cờ'}${item.deepfake_score != null ? ` (${escapeHtml(item.deepfake_score)}/100)` : ''} · Phishing: ${item.page_phishing_flag ? 'có cờ' : 'không có cờ'} · quan hệ DOM: ${escapeHtml(item.dom_link)} (${escapeHtml(item.relation_strength)}) · ngữ cảnh: ${escapeHtml(item.context_source)} · CTA nhạy cảm: ${item.sensitive_action_flag ? 'có' : 'không'}${item.action_text ? ` · “${escapeHtml(item.action_text)}”` : ''}${graphEdges ? ` · đường bằng chứng: ${escapeHtml(graphEdges)}` : ''} · kết quả: ${escapeHtml(decisionNames[item.decision] || item.decision)}</div>`;
+      const action = item.action_text ? ` · “${escapeHtml(String(item.action_text))}”` : '';
+      return `<div class="fusion-evidence-row">Ảnh ${escapeHtml(String(item.media_id || ''))}`
+        + ` · Deepfake: ${item.deepfake_flag ? 'có cờ' : 'không có cờ'}${score}`
+        + ` · Phishing: ${item.page_phishing_flag ? 'có cờ' : 'không có cờ'}`
+        + ` · quan hệ DOM: ${escapeHtml(String(item.dom_link || 'không rõ'))} (${escapeHtml(String(item.relation_strength || 'NONE'))})`
+        + ` · ngữ cảnh: ${escapeHtml(String(item.context_source || 'NONE'))}`
+        + ` · CTA nhạy cảm: ${item.sensitive_action_flag ? 'có' : 'không'}${action}`
+        + (graphEdges ? ` · đường bằng chứng: ${escapeHtml(graphEdges)}` : '')
+        + ` · kết quả: ${escapeHtml(String(decisionNames[item.decision] || item.decision || 'chưa phân loại'))}</div>`;
     }).join('');
-    const relationPanel = joint.method ? `<div class="detail-section"><div class="detail-section-title">Đồ thị bằng chứng DOM · Deepfake–Phishing</div><div class="module-score-label">${escapeHtml(decisionNames[joint.decision] || joint.decision)} · luật phân cấp, không phải xác suất</div><div class="signal-desc">Phishing: ${joint.components?.page_phishing_flag ? 'có tín hiệu' : 'chưa có tín hiệu'} · Deepfake: ${escapeHtml(joint.components?.media_completed_count ?? 0)}/${escapeHtml(joint.components?.media_results_count ?? 0)} ảnh có kết quả · phương pháp: ${escapeHtml(joint.method)}</div>${jointRows || '<div class="empty-detail-desc">Chưa có ảnh hoàn tất để dựng đường bằng chứng.</div>'}<div class="empty-detail-desc">${escapeHtml(joint.limitation || relation.limitation || 'Mức liên kết biểu thị bằng chứng DOM, không phải xác suất hay xác nhận ngữ nghĩa.')}</div></div>` : '';
-    container.innerHTML = [
-      bundleMarkup('Giải thích model Deepfake', deepfakeResult?.explanation, 'Model Deepfake'),
-      bundleMarkup('Giải thích model Phishing', phishingResult?.model_explanation, 'Model Phishing'),
-      bundleMarkup('Giải thích theo luật Phishing', phishingResult?.rule_explanation, 'Luật heuristic'),
-      relationPanel,
-    ].filter(Boolean).join('') || '<div class="empty-detail-desc">Chưa có giải thích XAI hoặc kết quả tổng hợp.</div>';
+    const jointPanel = joint?.method
+      ? `<div class="detail-section multimodal-fusion-card"><div class="detail-section-title">Đồ thị bằng chứng DOM · Deepfake–Phishing</div>`
+        + `<div class="module-score-label">${escapeHtml(String(decisionNames[joint.decision] || joint.decision))} · luật phân cấp, không phải xác suất</div>`
+        + `<div class="signal-desc">Phishing: ${joint.components?.page_phishing_flag ? 'có tín hiệu' : 'chưa có tín hiệu'}`
+        + ` · Deepfake: ${escapeHtml(String(joint.components?.media_completed_count ?? 0))}/${escapeHtml(String(joint.components?.media_results_count ?? 0))} ảnh có kết quả`
+        + ` · phương pháp: ${escapeHtml(String(joint.method || 'DOM_RELATION_EVIDENCE_GRAPH_RULES_V1'))}</div>`
+        + (jointRows || '<div class="empty-detail-desc">Chưa có ảnh hoàn tất để dựng đường bằng chứng.</div>')
+        + `<div class="empty-detail-desc">${escapeHtml(String(joint.limitation || relation.limitation || 'Mức liên kết biểu thị bằng chứng DOM, không phải xác suất hay xác nhận ngữ nghĩa.'))}</div></div>`
+      : '';
+    const statusParts = [];
+    if (!dfItems.length && deepfakeResult?.explanation?.message) {
+      statusParts.push(`Ảnh & video: ${deepfakeResult.explanation.message}`);
+    }
+    if (!phModelItems.length && phishingResult?.model_explanation?.message) {
+      statusParts.push(`Trang web (AI): ${phishingResult.model_explanation.message}`);
+    }
+
+    const parts = [];
+    if (highlights.length) {
+      parts.push(highlights.join(''));
+    } else if (statusParts.length) {
+      parts.push(statusParts.map(msg => `<div class="signal-desc">${escapeHtml(msg)}</div>`).join(''));
+    } else {
+      parts.push('<div class="empty-detail-desc">Chưa có lý do giải thích từ mô hình.</div>');
+    }
+    if (fusionNote) {
+      parts.push(`<div class="xai-summary-note">${escapeHtml(fusionNote)}</div>`);
+    }
+    if (jointPanel) parts.push(jointPanel);
+    if (totalAvailable > 4) {
+      parts.push(`<div class="xai-more-hint">Đang tóm tắt ${Math.min(highlights.length, totalAvailable)}/${totalAvailable} dấu hiệu chính. Bấm “Chi tiết →” ở mỗi thẻ trên để xem đầy đủ.</div>`);
+    }
+    container.innerHTML = parts.join('');
   },
 };
+
+function formatXaiBadge(item, fallbackTag = '') {
+  if (Number.isFinite(item?.contribution)) {
+    const val = Number(item.contribution);
+    return val >= 0
+      ? '<span class="xai-tag xai-tag-risk">Tăng nguy cơ</span>'
+      : '<span class="xai-tag xai-tag-safe">Ủng hộ an toàn</span>';
+  }
+  if (item?.explanation_type === 'heuristic_rule' || Number.isFinite(item?.rule_points)) {
+    const pts = Number.isFinite(item?.rule_points) ? ` +${item.rule_points}đ` : '';
+    return `<span class="xai-tag xai-tag-rule">Dấu hiệu luật${pts}</span>`;
+  }
+  if (fallbackTag) {
+    return `<span class="xai-tag xai-tag-info">${escapeHtml(fallbackTag)}</span>`;
+  }
+  return '';
+}
 
 // ============================================================
 // CHROME API SAFE HELPERS (Tương thích cả Extension & Preview)
@@ -900,6 +1025,54 @@ const MAX_VIDEO_SECONDS = 120;
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+}
+
+function getMediaIndexSuffix(id) {
+  const match = /_(\d+)$/.exec(String(id || ''));
+  return match ? ` #${Number(match[1]) + 1}` : '';
+}
+
+function resolveMediaItem(item) {
+  if (!item?.id || !Array.isArray(State.mediaItems)) return item;
+  const live = State.mediaItems.find(m => m.id === item.id);
+  return live ? { ...live, ...item, alt: item.alt || live.alt, title: item.title || live.title, thumbnail: item.thumbnail || live.thumbnail, src: (item.src && item.src !== item.id) ? item.src : live.src } : item;
+}
+
+function getMediaDisplayName(rawItem) {
+  const item = resolveMediaItem(rawItem);
+  const fallback = item?.type === 'video' || item?.type === 'video_embed' ? 'Video' : 'Ảnh';
+  const indexSuffix = getMediaIndexSuffix(item?.id);
+  const label = String(item?.alt || item?.title || item?.name || '').trim();
+  if (label && !/^(?:https?:)?\/\//i.test(label) && !/^(?:image|img|photo|video|thumbnail|picture)$/i.test(label)) {
+    return label;
+  }
+
+  let source = String(item?.src || '').trim();
+  if (!source || source === item?.id) return `${fallback}${indexSuffix || ''}`;
+  try {
+    const url = new URL(source, document.baseURI);
+    if (url.protocol === 'data:') return `${fallback} nhúng${indexSuffix}`;
+    if (url.protocol === 'blob:') return `${fallback} đang phát${indexSuffix}`;
+    const wrappedUrl = url.searchParams.get('url') || url.searchParams.get('src');
+    if (wrappedUrl && /^https?:\/\//i.test(wrappedUrl)) {
+      try { source = new URL(wrappedUrl).pathname; } catch { source = wrappedUrl; }
+    } else {
+      source = url.pathname;
+    }
+    const lastSegment = source.split('/').filter(Boolean).pop();
+    if (lastSegment) {
+      let decoded = lastSegment;
+      try { decoded = decodeURIComponent(lastSegment); } catch { /* keep raw */ }
+      if (/^[a-f0-9_-]{28,}(?:\.[a-z0-9]+)?$/i.test(decoded)) {
+        return `${fallback}${indexSuffix} (${decoded.slice(0, 12)}…)`;
+      }
+      return decoded;
+    }
+    return `${url.hostname}${indexSuffix}` || `${fallback}${indexSuffix}`;
+  } catch {
+    const lastSegment = source.split(/[?#]/, 1)[0].split(/[\\/]/).filter(Boolean).pop();
+    return lastSegment || `${fallback}${indexSuffix}`;
+  }
 }
 
 function formatDuration(seconds) {
@@ -963,7 +1136,6 @@ async function persistMediaResults() {
     [`media_scan_v2_${State.currentTabId}`]: {
       url: State.currentUrl,
       results: Object.fromEntries(State.mediaResults),
-      imageRegions: Object.fromEntries(State.imageRegions),
       ts: Date.now(),
     },
   });
@@ -980,17 +1152,16 @@ async function openPersistentMediaScanner(mode, selectedIds, segment = null) {
   }
   const handoffId = globalThis.crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(36).slice(2)}`;
   const key = `${MEDIA_SCAN_HANDOFF_PREFIX}${handoffId}`;
-  await chrome.storage.session.set({ [key]: {
-    tabId: State.currentTabId,
-    url: State.currentUrl,
-    mode,
-    selectedIds,
-    segment,
-    imageRegions: mode === 'image'
-      ? Object.fromEntries(selectedIds.filter(id => State.imageRegions.has(id)).map(id => [id, State.imageRegions.get(id)]))
-      : {},
-    createdAt: Date.now(),
-  } });
+  await chrome.storage.session.set({
+    [key]: {
+      tabId: State.currentTabId,
+      url: State.currentUrl,
+      mode,
+      selectedIds,
+      segment,
+      createdAt: Date.now(),
+    }
+  });
   const target = chrome.runtime.getURL(`popup/popup.html?mediaScanHandoff=${encodeURIComponent(handoffId)}`);
   try {
     await chrome.tabs.create({ url: target, active: true });
@@ -1027,26 +1198,53 @@ function setMediaMode(mode) {
   renderMediaScanner();
 }
 
-function isNormalizedImageRegion(region) {
-  if (!region || typeof region !== 'object') return false;
-  const values = ['x', 'y', 'width', 'height'].map(key => Number(region[key]));
-  if (!values.every(Number.isFinite)) return false;
-  const [x, y, width, height] = values;
-  return x >= 0 && y >= 0 && width > 0 && height > 0
-    && x + width <= 1.000001 && y + height <= 1.000001;
-}
-
-function toggleImageSelection(id, checked) {
+function toggleImageSelection(id, checked, inputEl = null) {
   if (State.isScanning) return;
   if (checked && State.selectedImages.size >= MAX_SCAN_IMAGES) {
-    renderMediaScanner('Bạn chỉ có thể quét tối đa 10 ảnh trong một lần quét. Vui lòng bỏ chọn một ảnh trước khi chọn ảnh khác.');
+    if (inputEl) inputEl.checked = false;
+    const notice = document.getElementById('mediaLimitMessage');
+    if (notice) {
+      notice.textContent = 'Bạn chỉ có thể quét tối đa 10 ảnh trong một lần quét. Vui lòng bỏ chọn một ảnh trước khi chọn ảnh khác.';
+    } else {
+      renderMediaScanner('Bạn chỉ có thể quét tối đa 10 ảnh trong một lần quét. Vui lòng bỏ chọn một ảnh trước khi chọn ảnh khác.');
+    }
     return;
   }
   if (checked) {
     State.selectedImages.add(id);
     State.selectedVideo = null;
     State.mediaMode = 'image';
-  } else State.selectedImages.delete(id);
+  } else {
+    State.selectedImages.delete(id);
+  }
+  const container = document.getElementById('deepfakeDetailContent');
+  const card = inputEl?.closest('.scanner-media-card') || container?.querySelector(`[data-media-id="${CSS.escape(id)}"]`)?.closest('.scanner-media-card');
+  const toolbarCount = container?.querySelector('.scanner-toolbar strong');
+  const startBtn = document.getElementById('startMediaScan');
+  if (card && toolbarCount && startBtn) {
+    card.classList.toggle('selected', checked);
+    if (inputEl) inputEl.checked = checked;
+    toolbarCount.textContent = `Đã chọn ${State.selectedImages.size}/10 ảnh`;
+    startBtn.disabled = !State.selectedImages.size;
+    const notice = document.getElementById('mediaLimitMessage');
+    if (notice && !State.mediaNotice) notice.textContent = '';
+    const failedSelectedCount = State.mediaItems.filter(item => item.type === 'image' && State.selectedImages.has(item.id)
+      && (State.mediaStatuses.get(item.id) || mediaResultStatus(State.mediaResults.get(item.id))) === 'failed').length;
+    let retryBtn = document.getElementById('retryFailedImages');
+    if (failedSelectedCount > 0) {
+      if (!retryBtn) {
+        retryBtn = document.createElement('button');
+        retryBtn.className = 'scanner-retry';
+        retryBtn.id = 'retryFailedImages';
+        retryBtn.addEventListener('click', () => scanSelectedImages({ retryFailedOnly: true }));
+        startBtn.parentElement?.appendChild(retryBtn);
+      }
+      retryBtn.textContent = `Quét lại ${failedSelectedCount} ảnh lỗi`;
+    } else if (retryBtn) {
+      retryBtn.remove();
+    }
+    return;
+  }
   renderMediaScanner();
 }
 
@@ -1063,7 +1261,7 @@ function mediaResultStatus(result) {
   if (result.error && Number(result.deepfake_score) === 0) return 'failed';
   if (result.face_detected === false) return 'inconclusive';
   if (result.status === 'COMPLETED' && (typeof result.deepfake_score !== 'number' || !Number.isFinite(result.deepfake_score)
-      || !['MODEL_SCORE_UNCALIBRATED', 'CALIBRATED_RISK_SCORE', 'CALIBRATED_PROBABILITY'].includes(result.score_type))) return 'inconclusive';
+    || !['MODEL_SCORE_UNCALIBRATED', 'CALIBRATED_RISK_SCORE', 'CALIBRATED_PROBABILITY'].includes(result.score_type))) return 'inconclusive';
   if (result.error) return 'inconclusive';
   return 'completed';
 }
@@ -1102,224 +1300,15 @@ function updateImageQueueProgress() {
   const remaining = Math.max(0, ids.length - settled - active);
   const percent = ids.length ? Math.round((settled / ids.length) * 100) : 0;
   const current = State.mediaActiveId ? State.mediaItems.find(item => item.id === State.mediaActiveId) : null;
-  State.mediaProgress = `Đang quét ảnh: ${settled}/${ids.length} đã xử lý · ${completed} hoàn thành · ${inconclusive} chưa kết luận · ${notConfigured} chưa cấu hình model · ${mocked} giả lập · ${current ? `đang xử lý ${current.alt || current.id}` : 'không có ảnh đang xử lý'} · còn ${remaining} · lỗi ${failed} · ${percent}%${State.mediaStageDetail ? ` · ${State.mediaStageDetail}` : ''}`;
-}
-
-let activeImageCrop = null;
-let imageCropLoadToken = 0;
-
-function closeImageRegionDialog() {
-  imageCropLoadToken += 1;
-  const dialog = document.getElementById('imageRegionDialog');
-  const image = document.getElementById('imageRegionSource');
-  const crop = activeImageCrop;
-  activeImageCrop = null;
-  if (crop?.bitmap && typeof crop.bitmap.close === 'function') crop.bitmap.close();
-  if (crop?.objectUrl) URL.revokeObjectURL(crop.objectUrl);
-  if (image) image.removeAttribute('src');
-  if (dialog) dialog.hidden = true;
-}
-
-function drawImageRegionBox(selection) {
-  const box = document.getElementById('imageRegionSelection');
-  const stage = document.getElementById('imageRegionStage');
-  if (!box || !stage || !selection) {
-    if (box) box.hidden = true;
-    return;
-  }
-  const bounds = stage.getBoundingClientRect();
-  box.style.left = `${selection.x * bounds.width}px`;
-  box.style.top = `${selection.y * bounds.height}px`;
-  box.style.width = `${selection.width * bounds.width}px`;
-  box.style.height = `${selection.height * bounds.height}px`;
-  box.hidden = false;
-  const image = document.getElementById('imageRegionSource');
-  document.getElementById('imageRegionHint').textContent =
-    `Vùng chọn: ${Math.round(selection.width * (image?.naturalWidth || 0))} × ${Math.round(selection.height * (image?.naturalHeight || 0))} px. Kéo lại nếu muốn đổi vùng.`;
-}
-
-async function openImageRegionSelector(mediaId) {
-  if (State.isScanning) return;
-  const item = State.mediaItems.find(entry => entry.id === mediaId && entry.type === 'image');
-  if (!item) return;
-  if (!State.selectedImages.has(item.id) && State.selectedImages.size >= MAX_SCAN_IMAGES) {
-    renderMediaScanner('Đã chọn đủ 10 ảnh. Bỏ chọn một ảnh trước khi chọn vùng cho ảnh khác.');
-    return;
-  }
-
-  closeImageRegionDialog();
-  const loadToken = imageCropLoadToken;
-  const dialog = document.getElementById('imageRegionDialog');
-  const image = document.getElementById('imageRegionSource');
-  const hint = document.getElementById('imageRegionHint');
-  const apply = document.getElementById('applyImageRegion');
-  document.getElementById('imageRegionTitle').textContent = item.alt || 'Chọn vùng cần quét';
-  hint.textContent = 'Đang tải ảnh…';
-  apply.disabled = true;
-  dialog.hidden = false;
-
-  try {
-    const response = await fetch(item.src, { credentials: 'omit', cache: 'no-store' });
-    if (!response.ok) throw new Error(`Không tải được ảnh (HTTP ${response.status}).`);
-    const imageBlob = await response.blob();
-    const bitmap = await createImageBitmap(imageBlob);
-    const objectUrl = URL.createObjectURL(imageBlob);
-    if (loadToken !== imageCropLoadToken) {
-      bitmap.close();
-      URL.revokeObjectURL(objectUrl);
-      return;
-    }
-    image.src = objectUrl;
-    await image.decode();
-    if (loadToken !== imageCropLoadToken) {
-      bitmap.close();
-      URL.revokeObjectURL(objectUrl);
-      return;
-    }
-    const savedRegion = State.imageRegions.get(item.id) || State.mediaResults.get(item.id)?.selected_region;
-    activeImageCrop = { item, bitmap, objectUrl,
-      selection: isNormalizedImageRegion(savedRegion) ? savedRegion : null, dragStart: null };
-    document.getElementById('clearImageRegion').disabled = !activeImageCrop.selection;
-    hint.textContent = `Kéo chuột trên ảnh để khoanh vùng. Ảnh gốc ${bitmap.width} × ${bitmap.height} px; chỉ vùng khoanh sẽ được gửi để phân tích.`;
-    if (activeImageCrop.selection) {
-      drawImageRegionBox(activeImageCrop.selection);
-      apply.disabled = false;
-    }
-    else {
-      document.getElementById('imageRegionSelection').hidden = true;
-      apply.disabled = true;
-    }
-  } catch (error) {
-    if (loadToken !== imageCropLoadToken) return;
-    closeImageRegionDialog();
-    renderMediaScanner(`Không mở được ảnh để chọn vùng: ${error.message}`);
-  }
-}
-
-function imageRegionPointerPosition(event) {
-  const stage = document.getElementById('imageRegionStage');
-  const bounds = stage.getBoundingClientRect();
-  return {
-    x: Math.max(0, Math.min(bounds.width, event.clientX - bounds.left)) / Math.max(1, bounds.width),
-    y: Math.max(0, Math.min(bounds.height, event.clientY - bounds.top)) / Math.max(1, bounds.height),
-  };
-}
-
-async function createCroppedMediaItem(item, region) {
-  if (!isNormalizedImageRegion(region)) throw new Error('Vùng ảnh đã chọn không hợp lệ.');
-  const response = await fetch(item.src, { credentials: 'omit', cache: 'no-store' });
-  if (!response.ok) throw new Error(`Không tải được ảnh để cắt vùng (HTTP ${response.status}).`);
-  const bitmap = await createImageBitmap(await response.blob());
-  try {
-    const left = Math.min(bitmap.width - 1, Math.floor(region.x * bitmap.width));
-    const top = Math.min(bitmap.height - 1, Math.floor(region.y * bitmap.height));
-    const cropWidth = Math.max(1, Math.min(bitmap.width - left, Math.round(region.width * bitmap.width)));
-    const cropHeight = Math.max(1, Math.min(bitmap.height - top, Math.round(region.height * bitmap.height)));
-    let scale = Math.min(1, 1600 / Math.max(cropWidth, cropHeight));
-    let dataUrl = '';
-    for (let attempt = 0; attempt < 10; attempt += 1) {
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(cropWidth * scale));
-      canvas.height = Math.max(1, Math.round(cropHeight * scale));
-      const context = canvas.getContext('2d');
-      if (!context) throw new Error('Không khởi tạo được vùng cắt ảnh.');
-      context.fillStyle = '#fff';
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(bitmap, left, top, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
-      dataUrl = canvas.toDataURL('image/jpeg', attempt < 4 ? 0.86 - attempt * 0.08 : 0.58);
-      if (dataUrl.length <= 1_900_000) {
-        return { ...item, analysis_data_url: dataUrl, width: canvas.width, height: canvas.height };
-      }
-      if (attempt >= 3) scale *= 0.8;
-    }
-    throw new Error('Vùng ảnh vẫn quá lớn sau khi nén. Hãy chọn vùng nhỏ hơn.');
-  } finally {
-    bitmap.close();
-  }
-}
-
-function bindImageRegionControls() {
-  const stage = document.getElementById('imageRegionStage');
-  stage?.addEventListener('pointerdown', event => {
-    if (!activeImageCrop || event.button !== 0) return;
-    event.preventDefault();
-    stage.setPointerCapture(event.pointerId);
-    activeImageCrop.dragStart = imageRegionPointerPosition(event);
-    activeImageCrop.selection = null;
-    document.getElementById('imageRegionSelection').hidden = true;
-    document.getElementById('applyImageRegion').disabled = true;
-    document.getElementById('imageRegionHint').textContent = 'Đang khoanh vùng…';
-  });
-  stage?.addEventListener('pointermove', event => {
-    if (!activeImageCrop?.dragStart) return;
-    const end = imageRegionPointerPosition(event);
-    const start = activeImageCrop.dragStart;
-    const selection = { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
-      width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y) };
-    drawImageRegionBox(selection);
-  });
-  const finishSelection = event => {
-    if (!activeImageCrop?.dragStart) return;
-    const end = imageRegionPointerPosition(event);
-    const start = activeImageCrop.dragStart;
-    activeImageCrop.dragStart = null;
-    const selection = { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
-      width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y) };
-    const bounds = stage.getBoundingClientRect();
-    if (selection.width * bounds.width < 12 || selection.height * bounds.height < 12) {
-      activeImageCrop.selection = null;
-      drawImageRegionBox(null);
-      document.getElementById('applyImageRegion').disabled = true;
-      document.getElementById('imageRegionHint').textContent = 'Vùng quá nhỏ. Kéo để chọn một vùng lớn hơn.';
-      return;
-    }
-    activeImageCrop.selection = selection;
-    drawImageRegionBox(selection);
-    document.getElementById('applyImageRegion').disabled = false;
-  };
-  stage?.addEventListener('pointerup', finishSelection);
-  stage?.addEventListener('pointercancel', finishSelection);
-  document.getElementById('cancelImageRegion')?.addEventListener('click', closeImageRegionDialog);
-  document.getElementById('imageRegionDialog')?.addEventListener('click', event => {
-    if (event.target.id === 'imageRegionDialog') closeImageRegionDialog();
-  });
-  document.getElementById('applyImageRegion')?.addEventListener('click', async () => {
-    if (!activeImageCrop?.selection) return;
-    const { item, selection } = activeImageCrop;
-    if (!State.selectedImages.has(item.id) && State.selectedImages.size >= MAX_SCAN_IMAGES) {
-      closeImageRegionDialog();
-      renderMediaScanner('Đã chọn đủ 10 ảnh. Bỏ chọn một ảnh trước khi thêm ảnh này vào danh sách quét.');
-      return;
-    }
-    State.imageRegions.set(item.id, selection);
-    State.selectedImages.add(item.id);
-    State.selectedVideo = null;
-    State.mediaMode = 'image';
-    State.mediaResults.delete(item.id);
-    State.mediaStatuses.delete(item.id);
-    await persistMediaResults();
-    closeImageRegionDialog();
-    renderMediaScanner('Đã thêm ảnh vào danh sách. Khi quét, chỉ vùng bạn khoanh sẽ được gửi cho model.');
-  });
-  document.getElementById('clearImageRegion')?.addEventListener('click', async () => {
-    if (!activeImageCrop) return;
-    const id = activeImageCrop.item.id;
-    State.imageRegions.delete(id);
-    State.mediaResults.delete(id);
-    State.mediaStatuses.delete(id);
-    await persistMediaResults();
-    closeImageRegionDialog();
-    renderMediaScanner('Đã bỏ vùng chọn; ảnh sẽ được quét toàn bộ nếu đang được chọn.');
-  });
-}
-
-async function createCroppedMediaItemForScan(item) {
-  const region = State.imageRegions.get(item.id);
-  return region ? createCroppedMediaItem(item, region) : item;
+  State.mediaProgress = `Đang quét ảnh: ${settled}/${ids.length} đã xử lý · ${completed} hoàn thành · ${inconclusive} chưa kết luận · ${notConfigured} chưa cấu hình model · ${mocked} giả lập · ${current ? `đang xử lý ${getMediaDisplayName(current)}` : 'không có ảnh đang xử lý'} · còn ${remaining} · lỗi ${failed} · ${percent}%${State.mediaStageDetail ? ` · ${State.mediaStageDetail}` : ''}`;
 }
 
 function renderMediaScanner(message = '') {
   const container = document.getElementById('deepfakeDetailContent');
+  const prevContainerScrollTop = container.scrollTop;
+  const prevListScrollTop = container.querySelector('.scanner-list')?.scrollTop ?? 0;
+  const prevPageScrollY = window.scrollY;
+  const activeMediaId = document.activeElement?.dataset?.mediaId || null;
   const images = State.mediaItems.filter(item => item.type === 'image');
   const videos = State.mediaItems.filter(item => item.type === 'video' || item.type === 'video_embed');
   const activeItems = State.mediaMode === 'image' ? images : videos;
@@ -1333,8 +1322,8 @@ function renderMediaScanner(message = '') {
   const itemsMarkup = activeItems.map(item => {
     const selected = State.mediaMode === 'image' ? State.selectedImages.has(item.id) : State.selectedVideo === item.id;
     const result = State.mediaResults.get(item.id);
-    const imageRegion = State.imageRegions.get(item.id) || result?.selected_region;
     const itemStatus = State.mediaStatuses.get(item.id) || mediaResultStatus(result) || 'queued';
+    const mediaName = getMediaDisplayName(item);
     const thumb = item.thumbnail ? `<img src="${escapeHtml(item.thumbnail)}" alt="" />` : `<span>${item.type === 'image' ? '\u25a7' : '\u25b6'}</span>`;
     const hasModelScore = result?.status === 'COMPLETED' && supportedScoreTypes.includes(result.score_type)
       && typeof result.deepfake_score === 'number' && Number.isFinite(result.deepfake_score);
@@ -1342,50 +1331,42 @@ function renderMediaScanner(message = '') {
       ? `Kết quả model: ${result.classification || 'đã hoàn tất'} · ${result.deepfake_score.toFixed(1)}/100${result.face_count > 0 ? ` · ${result.face_count} khuôn mặt` : ''}${result.confidence == null ? '' : ` · độ tin cậy ${Number(result.confidence).toFixed(1)}%`}`
       : `${MEDIA_STATUS_LABELS[itemStatus] || itemStatus}: ${result.error || 'Chưa có điểm model.'}`;
     const resultMeta = result ? [
-      result.model_version,
       result.processing_time_ms != null && Number.isFinite(Number(result.processing_time_ms)) ? `${Number(result.processing_time_ms).toFixed(0)} ms` : '',
-      result.explanation?.status ? `Giải thích ${getPipelineStatusLabel(result.explanation.status)}` : '',
+      result.explanation?.status ? `Giải thích: ${getPipelineStatusLabel(result.explanation.status)}` : '',
     ].filter(Boolean).join(' · ') : '';
-    const explanations = (result?.explanation?.items || []).map(entry =>
-      `<small class="scanner-xai">${escapeHtml(entry.name)}${(entry.evidence || []).length ? `: ${(entry.evidence || []).map(escapeHtml).join(' | ')}` : ''}</small>`
-    ).join('');
-    const frames = (result?.frame_findings || []).map(frame => {
-      const validFrameScore = frame.status === 'COMPLETED' && typeof frame.score === 'number' && Number.isFinite(frame.score);
-      const frameEvidence = (frame.explanation?.items || []).map(entry => `<small class="scanner-xai">${escapeHtml(entry.name)}${(entry.evidence || []).length ? `: ${(entry.evidence || []).map(escapeHtml).join(' | ')}` : ''}</small>`).join('');
-      const frameLabel = getPipelineStatusLabel(frame.status);
-      return `<small>Khung hình ${Number(frame.timestamp_seconds).toFixed(2)} giây · ${escapeHtml(frameLabel)}${validFrameScore ? ` · ${frame.score.toFixed(1)}/100` : ''}</small>${frameEvidence}`;
-    }).join('');
     const status = result ? escapeHtml(resultSummary) :
       (item.type === 'video_embed' ? 'Video nhúng chưa được hỗ trợ' : item.type === 'image' && item.loaded === false ? 'Ảnh chưa tải xong' : State.mediaActiveId === item.id ? 'Đang phân tích' : State.isScanning && State.selectedImages.has(item.id) ? 'Đang chờ lượt quét' : 'Sẵn sàng');
     const dimensions = item.type === 'image' ? `${item.width || '?'} x ${item.height || '?'}` : formatDuration(item.duration);
     const searchText = `${item.alt || ''} ${item.src || ''} ${item.id}`.toLowerCase();
-    return `<div class="scanner-media-entry"><label class="scanner-media-card ${selected ? 'selected' : ''}" data-search="${escapeHtml(searchText)}">
+    return `<label class="scanner-media-card ${selected ? 'selected' : ''}" data-search="${escapeHtml(searchText)}">
       <input type="checkbox" data-media-id="${escapeHtml(item.id)}" ${selected ? 'checked' : ''} ${(State.isScanning || item.type === 'video_embed') ? 'disabled' : ''} />
-      <span class="scanner-thumb">${thumb}</span><span class="scanner-media-copy"><strong>${escapeHtml(item.alt || item.src || item.id)}</strong><small>${escapeHtml(MEDIA_STATUS_LABELS[itemStatus] || 'Sẵn sàng')} · ${escapeHtml(dimensions)} · ${status}</small>${imageRegion ? '<small class="scanner-region-state">Đang chọn quét vùng ảnh</small>' : ''}${resultMeta ? `<small>${escapeHtml(resultMeta)}</small>` : ''}${explanations}${frames}</span>
-    </label>${item.type === 'image' ? `<button type="button" class="scanner-crop-button" data-crop-media-id="${escapeHtml(item.id)}" ${State.isScanning ? 'disabled' : ''}>${imageRegion ? 'Sửa vùng' : 'Chọn vùng'}</button>` : ''}</div>`;
+      <span class="scanner-thumb">${thumb}</span><span class="scanner-media-copy"><strong title="${escapeHtml(mediaName)}">${escapeHtml(mediaName)}</strong><small>${escapeHtml(MEDIA_STATUS_LABELS[itemStatus] || 'Sẵn sàng')} · ${escapeHtml(dimensions)} · ${status}</small>${resultMeta ? `<small>${escapeHtml(resultMeta)}</small>` : ''}</span>
+    </label>`;
   }).join('');
   const completedResults = activeItems.map(item => ({ item, result: State.mediaResults.get(item.id) }))
     .filter(entry => entry.result);
   const resultPanel = completedResults.length ? `<section class="scanner-results" aria-live="polite">
     <h3>Kết quả quét · ${completedResults.length} media</h3>
     ${completedResults.map(({ item, result }) => {
-      const validScore = result.status === 'COMPLETED' && supportedScoreTypes.includes(result.score_type)
-        && Number.isFinite(result.deepfake_score);
-      const scoreView = validScore
-        ? `<strong class="scanner-result-score">${escapeHtml(result.classification || 'Model')} · ${Number(result.deepfake_score).toFixed(1)}/100</strong><small>Điểm model không phải xác suất và chưa được hiệu chuẩn.</small>`
-        : `<strong class="scanner-result-state">${escapeHtml(MEDIA_STATUS_LABELS[mediaResultStatus(result)] || result.status || 'Chưa kết luận')}</strong><small>${escapeHtml(result.error || 'Không có điểm model cho media này.')}</small>`;
-      const faceViews = (result.face_findings || []).map(face => {
-        const faceScore = Number.isFinite(face.deepfake_score) ? `${escapeHtml(face.classification || 'Model')} · ${Number(face.deepfake_score).toFixed(1)}/100` : 'Chưa có điểm';
-        const heatmap = (face.artifacts || []).find(value => typeof value === 'string' && value.startsWith('data:image/'));
-        return `<div class="scanner-face-result"><strong>Mặt ${Number(face.face_index)} · ${faceScore}</strong><small>Vùng mặt: ${Array.isArray(face.face_bbox) ? face.face_bbox.map(Number).join(', ') : '—'}</small>${heatmap ? `<img src="${escapeHtml(heatmap)}" alt="Grad-CAM khuôn mặt ${Number(face.face_index)}" />` : ''}</div>`;
-      }).join('');
-      const xaiItems = (result.explanation?.items || []).map(entry => `<small class="scanner-xai">${escapeHtml(entry.name)}${(entry.evidence || []).length ? `: ${(entry.evidence || []).map(escapeHtml).join(' | ')}` : ''}</small>`).join('');
-      const xaiState = result.status === 'MOCK' ? 'Kết quả giả lập, không phải suy luận model.'
-        : result.grad_cam_available ? `Grad-CAM: ${escapeHtml(getPipelineStatusLabel(result.explanation?.status || 'AVAILABLE'))}`
-          : 'Không tạo được Grad-CAM cho media này.';
-      const regionNote = result.selected_region ? '<small>Điểm này được tính trên vùng ảnh bạn đã khoanh.</small>' : '';
-      return `<article class="scanner-result-item"><strong>${escapeHtml(item.alt || item.src || item.id)}</strong>${scoreView}${regionNote}<small>Model: ${escapeHtml(result.model_version || 'chưa xác định')} · ${xaiState}</small>${faceViews}${xaiItems}</article>`;
-    }).join('')}
+    const validScore = result.status === 'COMPLETED' && supportedScoreTypes.includes(result.score_type)
+      && Number.isFinite(result.deepfake_score);
+    const scoreView = validScore
+      ? `<strong class="scanner-result-score">${escapeHtml(result.classification || 'Kết quả')} · ${Number(result.deepfake_score).toFixed(1)}/100</strong>`
+      : `<strong class="scanner-result-state">${escapeHtml(MEDIA_STATUS_LABELS[mediaResultStatus(result)] || result.status || 'Chưa kết luận')}</strong><small>${escapeHtml(result.error || 'Không có điểm phân tích cho media này.')}</small>`;
+    const faceViews = (result.face_findings || []).map(face => {
+      const faceScore = Number.isFinite(face.deepfake_score) ? `${escapeHtml(face.classification || 'Kết quả')} · ${Number(face.deepfake_score).toFixed(1)}/100` : 'Chưa có điểm';
+      const heatmap = (face.artifacts || []).find(value => typeof value === 'string' && value.startsWith('data:image/'));
+      const caption = `${getMediaDisplayName(item)} · Mặt ${Number(face.face_index)} · ${faceScore}`;
+      return `<div class="scanner-face-result"><strong>Mặt ${Number(face.face_index)} · ${faceScore}</strong><small>Vùng mặt: ${Array.isArray(face.face_bbox) ? face.face_bbox.map(Number).join(', ') : '—'}</small>${heatmap ? `<img class="gradcam-zoomable" src="${escapeHtml(heatmap)}" data-zoom-caption="${escapeHtml(caption)}" alt="Grad-CAM khuôn mặt ${Number(face.face_index)}" title="Bấm để phóng to bản đồ Grad-CAM" />` : ''}</div>`;
+    }).join('');
+    const xaiItems = (result.explanation?.items || []).map(entry => `<small class="scanner-xai">${escapeHtml(entry.name)}${(entry.evidence || []).length ? `: ${(entry.evidence || []).map(escapeHtml).join(' | ')}` : ''}</small>`).join('');
+    const xaiState = result.status === 'MOCK' ? 'Kết quả giả lập, không phải suy luận model.'
+      : result.grad_cam_available ? 'Có bản đồ vùng chú ý Grad-CAM (bấm ảnh để phóng to).'
+        : 'Không tạo được Grad-CAM cho media này.';
+    const techInfo = `<details class="tech-details"><summary>Thông số kỹ thuật</summary><div class="signal-desc">Model: ${escapeHtml(result.model_version || 'chưa xác định')}${validScore ? ' · Điểm tham khảo trên thang 0–100 (chưa hiệu chuẩn).' : ''}</div></details>`;
+    const mediaName = getMediaDisplayName(item);
+    return `<article class="scanner-result-item"><strong title="${escapeHtml(mediaName)}">${escapeHtml(mediaName)}</strong>${scoreView}<small>${xaiState}</small>${faceViews}${xaiItems}${techInfo}</article>`;
+  }).join('')}
   </section>` : '';
   const videoRange = State.mediaMode === 'video' && video && video.type === 'video' ? `
     <div class="scanner-range">
@@ -1394,7 +1375,7 @@ function renderMediaScanner(message = '') {
       <small id="videoRangeSummary"></small>
     </div>` : '';
   container.innerHTML = `<section class="scanner-panel">
-    <p class="scanner-intro">Chọn ảnh hoặc nhấn “Chọn vùng” để khoanh phần cần phân tích. Nếu không khoanh, model nhận toàn ảnh. Ảnh và video chỉ được gửi sau khi bạn bắt đầu quét.</p>
+    <p class="scanner-intro">Chọn nội dung cần kiểm tra. Ảnh và video chỉ được gửi phân tích sau khi bạn bắt đầu quét.</p>
     <div class="scanner-tabs"><button data-mode="image" class="${State.mediaMode === 'image' ? 'active' : ''}">Ảnh (${images.length})</button><button data-mode="video" class="${State.mediaMode === 'video' ? 'active' : ''}">Video (${videos.length})</button></div>
     <input class="scanner-filter" id="mediaFilter" type="search" placeholder="Lọc theo tên hoặc URL" value="${escapeHtml(State.mediaFilter)}" ${State.isScanning ? 'disabled' : ''} />
     ${State.mediaMode === 'image' ? `<div class="scanner-toolbar"><strong>Đã chọn ${State.selectedImages.size}/10 ảnh</strong><button id="selectAllImages" ${State.isScanning ? 'disabled' : ''}>Chọn ảnh đủ điều kiện</button><button id="clearImages" ${State.isScanning ? 'disabled' : ''}>Bỏ chọn</button></div>` : `<div class="scanner-toolbar"><strong>Đã chọn ${video ? '1 video' : '0/1 video'} · tối đa 120 giây</strong></div>`}
@@ -1406,27 +1387,25 @@ function renderMediaScanner(message = '') {
     ${State.isScanning ? '<div class="scanner-elapsed" id="mediaElapsed"></div>' : ''}
     <div class="scanner-actions">${State.isScanning ? '<button class="scanner-cancel" id="cancelMediaScan">Hủy quét</button>' : `<button class="scanner-start" id="startMediaScan" ${State.mediaMode === 'image' ? (!State.selectedImages.size ? 'disabled' : '') : (!video || !chosenVideoDuration ? 'disabled' : '')}>${State.mediaMode === 'image' ? 'Quét ảnh đã chọn' : 'Quét video đã chọn'}</button>${State.mediaMode === 'image' && failedSelectedCount ? `<button class="scanner-retry" id="retryFailedImages">Quét lại ${failedSelectedCount} ảnh lỗi</button>` : ''}${State.mediaMode === 'video' && video && (State.mediaStatuses.get(video.id) || mediaResultStatus(State.mediaResults.get(video.id))) === 'failed' ? '<button class="scanner-retry" id="retryVideoScan">Quét lại video</button>' : ''}`}</div>
   </section>`;
+  const applyMediaFilter = () => {
+    container.querySelectorAll('.scanner-media-card').forEach(card => {
+      card.hidden = State.mediaFilter ? !card.dataset.search.includes(State.mediaFilter) : false;
+    });
+  };
+  applyMediaFilter();
   container.querySelectorAll('[data-mode]').forEach(button => button.addEventListener('click', () => setMediaMode(button.dataset.mode)));
   document.getElementById('mediaFilter')?.addEventListener('input', event => {
     State.mediaFilter = event.target.value.toLowerCase().trim();
-    container.querySelectorAll('.scanner-media-entry').forEach(entry => {
-      const card = entry.querySelector('.scanner-media-card');
-      entry.hidden = !card?.dataset.search.includes(State.mediaFilter);
-    });
+    applyMediaFilter();
   });
   container.querySelectorAll('[data-media-id]').forEach(input => input.addEventListener('change', () => {
     const item = activeItems.find(entry => entry.id === input.dataset.mediaId);
-    if (State.mediaMode === 'image') toggleImageSelection(input.dataset.mediaId, input.checked);
+    if (State.mediaMode === 'image') toggleImageSelection(input.dataset.mediaId, input.checked, input);
     else if (item?.type === 'video') {
       State.selectedImages.clear();
       State.selectedVideo = input.checked ? input.dataset.mediaId : null;
       renderMediaScanner();
     }
-  }));
-  container.querySelectorAll('[data-crop-media-id]').forEach(button => button.addEventListener('click', event => {
-    event.preventDefault();
-    event.stopPropagation();
-    openImageRegionSelector(button.dataset.cropMediaId);
   }));
   document.getElementById('selectAllImages')?.addEventListener('click', () => {
     State.selectedVideo = null;
@@ -1439,9 +1418,9 @@ function renderMediaScanner(message = '') {
     renderMediaScanner(overflow ? `Đã chọn ${State.selectedImages.size}/10 ảnh. Một số ảnh đang lọc chưa được chọn vì giới hạn; ảnh đã chọn trước đó được giữ nguyên.` : '');
   });
   document.getElementById('clearImages')?.addEventListener('click', () => { State.selectedImages.clear(); renderMediaScanner(); });
-  document.getElementById('startMediaScan')?.addEventListener('click', scanSelectedImages);
   document.getElementById('startMediaScan')?.addEventListener('click', () => {
     if (State.mediaMode === 'video') scanSelectedVideo();
+    else scanSelectedImages();
   });
   document.getElementById('retryFailedImages')?.addEventListener('click', () => scanSelectedImages({ retryFailedOnly: true }));
   document.getElementById('retryVideoScan')?.addEventListener('click', scanSelectedVideo);
@@ -1463,6 +1442,14 @@ function renderMediaScanner(message = '') {
     document.getElementById('videoEnd')?.addEventListener('input', updateRange);
     updateRange();
   }
+  const newList = container.querySelector('.scanner-list');
+  if (newList && prevListScrollTop) newList.scrollTop = prevListScrollTop;
+  if (prevContainerScrollTop) container.scrollTop = prevContainerScrollTop;
+  if (State.scannerTabMode && prevPageScrollY) window.scrollTo(window.scrollX, prevPageScrollY);
+  if (activeMediaId) {
+    const focusedInput = [...container.querySelectorAll('[data-media-id]')].find(el => el.dataset.mediaId === activeMediaId);
+    focusedInput?.focus({ preventScroll: true });
+  }
 }
 
 async function scanSelectedImages({ retryFailedOnly = false } = {}) {
@@ -1481,11 +1468,7 @@ async function scanSelectedImages({ retryFailedOnly = false } = {}) {
     }
     return;
   }
-  const hasCroppedImages = queue.some(item => State.imageRegions.has(item.id));
-  const mediaDescription = hasCroppedImages
-    ? 'các ảnh bạn chọn; với ảnh đã khoanh, chỉ phần trong khung'
-    : 'các ảnh bạn chọn';
-  if (!confirmRemoteMediaSubmission(mediaDescription)) {
+  if (!confirmRemoteMediaSubmission('các ảnh')) {
     renderMediaScanner('Đã hủy gửi ảnh tới API từ xa.');
     return;
   }
@@ -1521,12 +1504,8 @@ async function scanSelectedImages({ retryFailedOnly = false } = {}) {
           State.mediaStageDetail = `đang gửi ảnh ${State.mediaQueueIds.indexOf(item.id) + 1}/${queue.length}${attempt ? ' · thử lại lần cuối' : ''}`;
           updateImageQueueProgress();
           renderMediaScanner();
-          const selectedRegion = State.imageRegions.get(item.id);
-          const mediaToAnalyze = await createCroppedMediaItemForScan(item);
-          const response = await ApiService.analyzeDeepfake(State.currentUrl, [mediaToAnalyze], State.mediaAbortController.signal, State.mediaSessionId);
+          const response = await ApiService.analyzeDeepfake(State.currentUrl, [item], State.mediaAbortController.signal, State.mediaSessionId);
           const result = response.items?.find(entry => entry.id === item.id) || { id: item.id, src: item.src, type: item.type, error: 'Backend không trả kết quả cho media này.' };
-          result.src = item.src;
-          if (selectedRegion) result.selected_region = selectedRegion;
           result.processing_time_ms = response.processing_time_ms ?? result.processing_time_ms;
           State.mediaResults.set(item.id, result);
           State.mediaStatuses.set(item.id, mediaResultStatus(result));
@@ -1594,30 +1573,20 @@ async function scanSelectedImages({ retryFailedOnly = false } = {}) {
 function waitForScanOperation(operation, signal, timeoutMs, timeoutMessage) {
   return new Promise((resolve, reject) => {
     let settled = false;
-    let timer = null;
     const finish = (error, value) => {
       if (settled) return;
       settled = true;
-      if (timer) clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
-      error ? reject(error) : resolve(value);
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(value);
     };
-    const onAbort = () => {
-      const error = new Error('Đã hủy quét.');
-      error.name = 'AbortError';
-      finish(error);
-    };
-    if (signal?.aborted) return onAbort();
-    signal?.addEventListener('abort', onAbort, { once: true });
-    timer = setTimeout(() => {
-      const error = new Error(timeoutMessage);
-      error.name = 'TimeoutError';
-      finish(error);
-    }, timeoutMs);
-    Promise.resolve().then(operation).then(
-      value => finish(null, value),
-      error => finish(error),
-    );
+    const timer = setTimeout(() => finish(new Error(timeoutMessage)), timeoutMs);
+    if (signal?.aborted) {
+      finish(new DOMException('Đã hủy thao tác.', 'AbortError'));
+      return;
+    }
+    signal?.addEventListener('abort', () => finish(new DOMException('Đã hủy thao tác.', 'AbortError')), { once: true });
+    Promise.resolve().then(operation).then(value => finish(null, value)).catch(error => finish(error));
   });
 }
 
@@ -1625,22 +1594,27 @@ async function captureVideoFrameFromPage(tab, video, timestamp, segmentStart, se
   const frame = await sendPageMessage(tab.id, {
     action: 'captureVideoFrameForAnalysis', id: video.id, timestamp, segmentStart, segmentEnd,
   }, tab.url);
-  if (!frame?.ok || !frame.data_url) throw new Error(frame?.error || 'Không thể đọc frame trực tiếp từ video.');
+  if (!frame?.ok || !frame.data_url) {
+    throw new Error(frame?.error || 'Không thể đọc frame trực tiếp từ video.');
+  }
   const bitmap = await createImageBitmap(await (await fetch(frame.data_url)).blob());
   try {
     const canvas = document.createElement('canvas');
     canvas.width = bitmap.width;
     canvas.height = bitmap.height;
     const context = canvas.getContext('2d', { willReadFrequently: true });
-    if (!context) throw new Error('Không tạo được bộ đệm để sàng lọc frame.');
+    if (!context) throw new Error('Không tạo được bộ đệm lọc frame.');
     context.drawImage(bitmap, 0, 0);
-    const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
-    const filter = await YuNetClientFilter.hasFace(imageData);
+    const filter = await YuNetClientFilter.hasFace(context.getImageData(0, 0, canvas.width, canvas.height));
     if (!filter.found) {
       return { timestamp_seconds: frame.timestampSeconds, client_face_found: false, client_filter_ms: filter.elapsedMs };
     }
-    return { data_url: frame.data_url, timestamp_seconds: frame.timestampSeconds,
-      client_face_found: true, client_filter_ms: filter.elapsedMs };
+    return {
+      data_url: frame.data_url,
+      timestamp_seconds: frame.timestampSeconds,
+      client_face_found: true,
+      client_filter_ms: filter.elapsedMs,
+    };
   } finally {
     bitmap.close();
   }
@@ -1666,7 +1640,7 @@ async function scanSelectedVideo() {
   const tab = State.currentTabId && chrome.tabs?.get
     ? await chrome.tabs.get(State.currentTabId) : await safeGetActiveTab();
   if (!tab.id || typeof chrome === 'undefined' || !chrome.tabs?.sendMessage) {
-    renderMediaScanner('Không thể kết nối tới video trên trang nguồn.');
+    renderMediaScanner('Trình duyệt không cho phép chụp frame từ tab hiện tại.');
     return;
   }
   if (!confirmRemoteMediaSubmission('các frame khuôn mặt được giữ lại')) {
@@ -1697,13 +1671,13 @@ async function scanSelectedVideo() {
       if (State.mediaAbortController.signal.aborted) break;
       const timestamp = start + (end - start) * ((index + 0.5) / frameCount);
       State.mediaStatuses.set(video.id, 'extracting');
-      State.mediaProgress = `Đang đọc frame ${index + 1}/${frameCount} trực tiếp từ video · có mặt ${frames.length} · bỏ qua ${rejectedFrames} · đoạn ${formatDuration(start)}–${formatDuration(end)}`;
+      State.mediaProgress = 'Đang đọc frame ' + (index + 1) + '/' + frameCount + ' trực tiếp từ video · có mặt ' + frames.length + ' · bỏ qua ' + rejectedFrames + ' · đoạn ' + formatDuration(start) + '–' + formatDuration(end);
       renderMediaScanner();
       const frame = await waitForScanOperation(
         () => captureVideoFrameFromPage(tab, video, timestamp, start, end),
         State.mediaAbortController.signal,
-        25_000,
-        `Frame ${index + 1}/10 không phản hồi sau 25 giây. Video có thể bị CORS/DRM chặn hoặc không còn sẵn sàng.`,
+        25000,
+        'Frame ' + (index + 1) + '/10 không phản hồi sau 25 giây. Video có thể bị CORS/DRM chặn hoặc không còn sẵn sàng.',
       );
       if (Number.isFinite(frame.client_filter_ms)) filterTimes.push(frame.client_filter_ms);
       if (frame.client_face_found && frame.data_url) frames.push({ data_url: frame.data_url, timestamp_seconds: frame.timestamp_seconds });
@@ -1729,9 +1703,11 @@ async function scanSelectedVideo() {
     };
     if (frames.length < 3) {
       State.mediaStatuses.set(video.id, 'inconclusive');
-      State.mediaResults.set(video.id, { id: video.id, src: video.src, type: 'video', status: 'NO_DATA',
+      State.mediaResults.set(video.id, {
+        id: video.id, src: video.src, type: 'video', status: 'NO_DATA',
         error: `YuNet chỉ giữ lại ${frames.length}/10 frame có khuôn mặt; cần ít nhất 3 frame để chuyển lên RetinaFace.`,
-        client_filter_stats: clientFilterStats, face_detected: false });
+        client_filter_stats: clientFilterStats, face_detected: false
+      });
       State.mediaNotice = `Không gửi frame lên máy chủ vì chưa đủ 3 ứng viên. Bộ lọc YuNet đã loại ${rejectedFrames} frame không có mặt.`;
       await persistMediaResults();
       return;
@@ -1778,9 +1754,7 @@ async function scanSelectedVideo() {
     try {
       await waitForScanOperation(
         () => sendPageMessage(tab.id, { action: 'restoreVideoAfterCapture', id: video.id }, tab.url),
-        null,
-        5_000,
-        'Không thể khôi phục phát video đúng hạn.',
+        null, 5000, 'Không thể khôi phục trạng thái video đúng hạn.',
       );
     } catch { }
     await ApiService.finishMediaSession(State.mediaSessionId);
@@ -1815,8 +1789,6 @@ async function restoreMediaScanHandoff(handoffId) {
   const currentIds = new Set(State.mediaItems.map(item => item.id));
   if (State.mediaMode === 'image') {
     State.selectedImages = new Set((handoff.selectedIds || []).filter(id => currentIds.has(id)));
-    State.imageRegions = new Map(Object.entries(handoff.imageRegions || {})
-      .filter(([id, region]) => currentIds.has(id) && isNormalizedImageRegion(region)));
   } else {
     State.selectedVideo = currentIds.has(handoff.selectedIds?.[0]) ? handoff.selectedIds[0] : null;
   }
@@ -1853,10 +1825,10 @@ function renderModelPredictions(predictions) {
 function renderDeepfakeDetail(result) {
   const container = document.getElementById('deepfakeDetailContent');
   if (!result || !Array.isArray(result.items) || result.items.length === 0) {
-    const message = result?.error || 'Chọn ảnh hoặc video trên trang để bắt đầu phân tích.';
-    container.innerHTML = `<div class="empty-detail"><div class="empty-detail-title">${escapeHtml(getPipelineStatusLabel(result?.status || 'NO_DATA'))}</div><div class="empty-detail-desc">${escapeHtml(message)}</div><button class="empty-detail-btn" id="emptyScanDfBtn">Mở Media Scanner</button></div>`;
+    const message = result?.error || 'Chọn ảnh hoặc video trên trang để bắt đầu kiểm tra.';
+    container.innerHTML = `<div class="empty-detail"><div class="empty-detail-title">${escapeHtml(getPipelineStatusLabel(result?.status || 'NO_DATA'))}</div><div class="empty-detail-desc">${escapeHtml(message)}</div><button class="empty-detail-btn" id="emptyScanDfBtn">Chọn ảnh/video</button></div>`;
     const btn = document.getElementById('emptyScanDfBtn');
-    if (btn) btn.addEventListener('click', () => document.getElementById('deepfakeDetailBtn')?.click());
+    if (btn) btn.addEventListener('click', () => setDeepfakeDetailTab('scanner'));
     return;
   }
 
@@ -1867,15 +1839,21 @@ function renderDeepfakeDetail(result) {
   const explanation = result.explanation || {};
   const explanationRows = (explanation.items || []).map(entry => `
     <div class="signal-item"><div class="signal-info">
-      <div class="signal-name">${escapeHtml(entry.name)}</div>
+      <div class="xai-factor-header"><span class="signal-name">${escapeHtml(entry.name)}</span>${formatXaiBadge(entry)}</div>
       ${(entry.evidence || []).map(value => `<div class="signal-desc">${escapeHtml(value)}</div>`).join('')}
-      ${Number.isFinite(entry.contribution) ? `<div class="signal-desc">Model contribution: ${entry.contribution} ${escapeHtml(entry.contribution_scale || '')}</div>` : ''}
     </div></div>`).join('');
-  const mediaItems = result.items.map(item => {
+  const mediaItems = result.items.map(rawItem => {
+    const item = resolveMediaItem(rawItem);
     const score = scoreFor(item.status, item.score_type, item.deepfake_score);
-    const icon = item.type === 'video'
-      ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>`
-      : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`;
+    const calibratedItem = score !== null && isCalibratedScoreType(item.score_type);
+    const meterStyle = calibratedItem ? '' : 'background:var(--indigo)';
+    const meterClass = calibratedItem ? `confidence-meter-fill ${getBarClass(score)}` : 'confidence-meter-fill';
+    const thumbSrc = item.thumbnail && !String(item.thumbnail).startsWith('img_') ? item.thumbnail : '';
+    const icon = thumbSrc
+      ? `<img src="${escapeHtml(thumbSrc)}" alt="" />`
+      : item.type === 'video'
+        ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>`
+        : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`;
     const frames = (item.frame_findings || []).map(frame => {
       const frameScore = scoreFor(frame.status, 'MODEL_SCORE_UNCALIBRATED', frame.score);
       const evidence = (frame.explanation?.items || []).map(entry => `<div class="signal-desc">${escapeHtml(entry.name)}: ${(entry.evidence || []).map(escapeHtml).join(' · ')}</div>`).join('');
@@ -1883,33 +1861,38 @@ function renderDeepfakeDetail(result) {
     }).join('');
     const itemExplanations = (item.explanation?.items || []).map(entry => `<div class="signal-desc"><strong>${escapeHtml(entry.name)}</strong>${(entry.evidence || []).map(value => ` · ${escapeHtml(value)}`).join('')}</div>`).join('');
     const filterStats = item.client_filter_stats;
-    const filterStatsView = filterStats ? `<div class="signal-desc">Sàng lọc YuNet trên thiết bị: ${filterStats.mean_ms_per_frame != null && Number.isFinite(Number(filterStats.mean_ms_per_frame)) ? `trung bình ${Number(filterStats.mean_ms_per_frame).toFixed(2)} ms/frame` : 'chưa có thời gian đo'}; p95 ${filterStats.p95_ms_per_frame != null && Number.isFinite(Number(filterStats.p95_ms_per_frame)) ? `${Number(filterStats.p95_ms_per_frame).toFixed(2)} ms/frame` : 'chưa có'}; khởi tạo runtime ${filterStats.runtime_initialization_ms != null && Number.isFinite(Number(filterStats.runtime_initialization_ms)) ? `${Number(filterStats.runtime_initialization_ms).toFixed(2)} ms` : 'chưa có'}. Số liệu này đo thời gian lọc ở client, không gồm chụp frame, truyền mạng hay RetinaFace.</div>` : '';
-    const heatmap = (item.artifacts || []).find(value => typeof value === 'string' && value.startsWith('data:image/jpeg;base64,'));
+    const filterStatsView = filterStats ? `<details class="tech-details"><summary>Thông số sàng lọc trên trình duyệt</summary><div class="signal-desc">Sàng lọc YuNet: ${filterStats.mean_ms_per_frame != null && Number.isFinite(Number(filterStats.mean_ms_per_frame)) ? `trung bình ${Number(filterStats.mean_ms_per_frame).toFixed(2)} ms/frame` : 'chưa đo'}; p95 ${filterStats.p95_ms_per_frame != null && Number.isFinite(Number(filterStats.p95_ms_per_frame)) ? `${Number(filterStats.p95_ms_per_frame).toFixed(2)} ms/frame` : 'chưa có'}; khởi tạo ${filterStats.runtime_initialization_ms != null && Number.isFinite(Number(filterStats.runtime_initialization_ms)) ? `${Number(filterStats.runtime_initialization_ms).toFixed(2)} ms` : 'chưa có'}. Chỉ đo thời gian lọc cục bộ, không gồm chụp frame hay gửi mạng.</div></details>` : '';
+    const heatmap = (item.artifacts || []).find(value => typeof value === 'string' && value.startsWith('data:image/'));
     const faceBox = Array.isArray(item.face_bbox) && item.face_bbox.length === 4
       ? `<div class="signal-desc">Vùng mặt được xử lý (x₁, y₁, x₂, y₂): ${item.face_bbox.map(Number).join(', ')}</div>` : '';
-    const heatmapView = heatmap ? `<div class="signal-desc">Grad-CAM trên crop mặt đã mở rộng 30%:</div><img src="${escapeHtml(heatmap)}" alt="Bản đồ Grad-CAM" style="display:block;max-width:220px;border-radius:8px;margin:6px 0 10px" />` : '';
-    const scoreLabel = score === null ? getPipelineStatusLabel(item.status) : `${Array.isArray(item.model_predictions) && item.model_predictions.length > 1 ? 'ensemble trung bình ' : ''}${score.toFixed(1)}/100 · ${escapeHtml(item.classification || 'Kết quả model')}`;
-    return `<div class="media-item"><div class="media-thumb">${icon}</div><div class="media-info"><div class="media-name">${escapeHtml(item.id || item.type || 'media')}</div><div class="media-type">${escapeHtml(item.type === 'video' ? 'VIDEO' : 'ẢNH')} · ${scoreLabel}${score === null || item.confidence == null ? '' : ` · độ tin cậy ${Number(item.confidence).toFixed(0)}%`}</div>${score === null ? '' : `<div class="confidence-meter"><div class="confidence-meter-fill" style="width:${score}%;background:var(--indigo)"></div></div>`}${item.error ? `<div class="signal-desc">${escapeHtml(item.error)}</div>` : ''}${filterStatsView}${faceBox}${heatmapView}${renderModelPredictions(item.model_predictions)}${frames}${itemExplanations}</div><div class="media-score">${score === null ? escapeHtml(getPipelineStatusLabel(item.status)) : score.toFixed(1)}</div></div>`;
+    const scoreLabel = score === null ? getPipelineStatusLabel(item.status) : `${Array.isArray(item.model_predictions) && item.model_predictions.length > 1 ? 'trung bình các model ' : ''}${score.toFixed(1)}/100 · ${escapeHtml(item.classification || 'Kết quả phân tích')}`;
+    const mediaName = getMediaDisplayName(item);
+    const heatmapView = heatmap ? `<div class="signal-desc">Bản đồ vùng chú ý Grad-CAM (bấm ảnh để phóng to):</div><img class="gradcam-zoomable" src="${escapeHtml(heatmap)}" data-zoom-caption="${escapeHtml(`${mediaName} · ${scoreLabel}`)}" alt="Bản đồ Grad-CAM" style="display:block;max-width:220px;border-radius:8px;margin:6px 0 10px" />` : '';
+    const modelPreds = renderModelPredictions(item.model_predictions);
+    const techBlock = (filterStatsView || faceBox || modelPreds)
+      ? `<details class="tech-details"><summary>Chi tiết kỹ thuật & từng model</summary>${faceBox}${modelPreds}${filterStatsView ? filterStatsView.replace(/<\/?details[^>]*>|<summary>.*?<\/summary>/g, '') : ''}</details>`
+      : '';
+    return `<div class="media-item"><div class="media-thumb">${icon}</div><div class="media-info"><div class="media-name" title="${escapeHtml(mediaName)}">${escapeHtml(mediaName)}</div><div class="media-type">${escapeHtml(item.type === 'video' ? 'VIDEO' : 'ẢNH')} · ${scoreLabel}${score === null || item.confidence == null ? '' : ` · độ tin cậy ${Number(item.confidence).toFixed(0)}%`}</div>${score === null ? '' : `<div class="confidence-meter"><div class="${meterClass}" style="width:${score}%;${meterStyle}"></div></div>`}${item.error ? `<div class="signal-desc">${escapeHtml(item.error)}</div>` : ''}${heatmapView}${frames}${itemExplanations}${techBlock}</div><div class="media-score">${score === null ? escapeHtml(getPipelineStatusLabel(item.status)) : score.toFixed(1)}</div></div>`;
   }).join('');
   const hasMultiModelOutput = result.items.some(item => Array.isArray(item.model_predictions) && item.model_predictions.length > 1);
   const summary = overallScore === null
     ? `<div class="empty-detail-desc">${escapeHtml(result.error || 'Lượt quét này chưa có điểm model tổng hợp.')}</div>`
-    : `<div class="score-dist"><div class="score-dist-item"><div class="score-dist-val ">${overallScore.toFixed(1)}</div><div class="score-dist-label">${hasMultiModelOutput ? 'Điểm ensemble cao nhất / 100 · chưa hiệu chuẩn' : 'Điểm model cao nhất / 100 · không phải xác suất'}</div></div><div class="score-dist-item"><div class="score-dist-val">${result.flagged_count ?? '—'}/${result.media_count}</div><div class="score-dist-label">Mục bị model gắn cờ / đã gửi</div></div></div>`;
+    : `<div class="score-dist"><div class="score-dist-item"><div class="score-dist-val ">${overallScore.toFixed(1)}</div><div class="score-dist-label">${hasMultiModelOutput ? 'Điểm tổng hợp các model / 100' : 'Điểm cao nhất phát hiện được / 100'}</div></div><div class="score-dist-item"><div class="score-dist-val">${result.flagged_count ?? '—'}/${result.media_count}</div><div class="score-dist-label">Mục bị gắn cờ / đã kiểm tra</div></div></div>`;
 
   container.innerHTML = `
     <div class="detail-section">
-      <div class="detail-section-title">Tổng quan Deepfake · ${escapeHtml(getPipelineStatusLabel(result.status || 'NO_DATA'))}</div>
+      <div class="detail-section-title">Tổng quan ảnh & video · ${escapeHtml(getPipelineStatusLabel(result.status || 'NO_DATA'))}</div>
       ${summary}
-      <div class="signal-desc">Model: ${escapeHtml(result.items[0]?.model_version || result.model_version || 'chưa có thông tin')} · Giải thích: ${escapeHtml(getPipelineStatusLabel(explanation.status || 'NOT_AVAILABLE'))}${explanation.method ? ` · ${escapeHtml(explanation.method)}` : ''}</div>
+      <details class="tech-details"><summary>Thông tin bộ phân tích</summary><div class="signal-desc">Model: ${escapeHtml(result.items[0]?.model_version || result.model_version || 'chưa có thông tin')} · Giải thích: ${escapeHtml(getPipelineStatusLabel(explanation.status || 'NOT_AVAILABLE'))}${explanation.method ? ` · ${escapeHtml(explanation.method)}` : ''}</div></details>
     </div>
     <div class="detail-section">
-      <div class="detail-section-title">Media đã phân tích (${result.media_count ?? result.items.length})</div>
+      <div class="detail-section-title">Nội dung đã kiểm tra (${result.media_count ?? result.items.length})</div>
       ${mediaItems}
     </div>
     <div class="detail-section">
-      <div class="detail-section-title">Giải thích model Deepfake · ${escapeHtml(getPipelineStatusLabel(explanation.status || 'NOT_AVAILABLE'))}</div>
+      <div class="detail-section-title">Giải thích kết quả (XAI) · ${escapeHtml(getPipelineStatusLabel(explanation.status || 'NOT_AVAILABLE'))}</div>
       ${explanationRows || `<div class="empty-detail-desc">${escapeHtml(explanation.message || 'Model chưa cung cấp bằng chứng giải thích.')}</div>`}
-      ${(explanation.limitations || []).map(value => `<div class="empty-detail-desc">${escapeHtml(value)}</div>`).join('')}
+      ${(explanation.limitations || []).length ? `<details class="tech-details"><summary>Giới hạn diễn giải</summary>${(explanation.limitations || []).map(value => `<div class="signal-desc">${escapeHtml(value)}</div>`).join('')}</details>` : ''}
     </div>`;
 }
 
@@ -1918,7 +1901,7 @@ function renderDeepfakeDetail(result) {
 function renderPhishingDetail(result) {
   const container = document.getElementById('phishingDetailContent');
   if (!result) {
-    container.innerHTML = `<div class="empty-detail"><div class="empty-detail-title">Chưa phân tích Phishing / Scam</div><div class="empty-detail-desc">Chạy Phishing Scan để xem URL, nội dung, metadata hành vi và trạng thái model.</div></div>`;
+    container.innerHTML = `<div class="empty-detail"><div class="empty-detail-title">Trang web chưa được kiểm tra</div><div class="empty-detail-desc">Quay lại màn hình chính và chọn “Kiểm tra trang web” để xem các dấu hiệu đáng chú ý.</div></div>`;
     return;
   }
 
@@ -1937,17 +1920,17 @@ function renderPhishingDetail(result) {
     STALE: 'đã cũ, tạm ngừng đối chiếu', INVALID: 'không hợp lệ, tạm ngừng đối chiếu',
   };
   const modelState = status === 'COMPLETED' && modelScore !== null
-    ? `<div class="detail-section"><div class="detail-section-title">${Array.isArray(result.model_predictions) && result.model_predictions.length > 1 ? 'Ensemble model' : 'Kết quả model'}</div><div class="score-dist"><div class="score-dist-item"><div class="score-dist-val">${modelScore.toFixed(1)}</div><div class="score-dist-label">${Array.isArray(result.model_predictions) && result.model_predictions.length > 1 ? 'Điểm trung bình / 100 · chưa hiệu chuẩn' : 'Điểm model / 100 · không phải xác suất nếu chưa hiệu chuẩn'}</div></div><div class="score-dist-item"><div class="score-dist-val">${esc(result.classification || 'Kết quả model')}</div><div class="score-dist-label">Phân loại</div></div></div><div class="empty-detail-desc">Model: ${esc(result.model_version || 'chưa có thông tin phiên bản')}</div>${renderModelPredictions(result.model_predictions)}</div>`
+    ? `<div class="detail-section"><div class="detail-section-title">Kết quả phân tích</div><div class="score-dist"><div class="score-dist-item"><div class="score-dist-val">${modelScore.toFixed(1)}</div><div class="score-dist-label">Điểm đánh giá / 100</div></div><div class="score-dist-item"><div class="score-dist-val">${esc(result.classification || 'Kết quả phân tích')}</div><div class="score-dist-label">Nhận định</div></div></div><details class="tech-details"><summary>Chi tiết bộ phân tích</summary><div class="signal-desc">Phiên bản: ${esc(result.model_version || 'chưa có thông tin')}</div>${renderModelPredictions(result.model_predictions)}</details></div>`
     : status === 'MOCK'
       ? `<div class="detail-section"><div class="detail-section-title">Trạng thái model · MOCK</div><div class="empty-detail-desc">Chế độ giả lập chỉ phục vụ kiểm thử tích hợp. Kết quả này không phải dự đoán AI thật và không được đưa vào đánh giá tổng hợp.</div></div>`
       : status === 'MODEL_ERROR'
         ? `<div class="detail-section"><div class="detail-section-title">Model gặp lỗi</div><div class="empty-detail-desc">${esc(result.error || 'Bộ kết nối model trả về lỗi.')}. Chưa có điểm model.</div></div>`
-      : status === 'PARTIAL'
-        ? `<div class="detail-section"><div class="detail-section-title">Phân tích một phần</div><div class="empty-detail-desc">Một số dữ liệu đầu vào hoặc kết quả còn thiếu. Các dấu hiệu chỉ phản ánh dữ liệu thu thập được; chưa có kết luận cuối cùng.</div></div>`
-        : `<div class="detail-section"><div class="detail-section-title">Trạng thái model · ${esc(getPipelineStatusLabel(status))}</div><div class="empty-detail-desc">Chưa có kết luận từ model. Trang không được gắn nhãn an toàn hay lừa đảo.</div></div>`;
+        : status === 'PARTIAL'
+          ? `<div class="detail-section"><div class="detail-section-title">Phân tích một phần</div><div class="empty-detail-desc">Một số dữ liệu đầu vào hoặc kết quả còn thiếu. Các dấu hiệu chỉ phản ánh dữ liệu thu thập được; chưa có kết luận cuối cùng.</div></div>`
+          : `<div class="detail-section"><div class="detail-section-title">Trạng thái model · ${esc(getPipelineStatusLabel(status))}</div><div class="empty-detail-desc">Chưa có kết luận từ model. Trang không được gắn nhãn an toàn hay lừa đảo.</div></div>`;
 
   const heuristicSection = heuristic
-    ? `<div class="detail-section"><div class="detail-section-title">Đánh giá theo luật (heuristic)</div>${Number.isFinite(Number(heuristic.score)) ? `<div class="score-dist"><div class="score-dist-item"><div class="score-dist-val">${Number(heuristic.score).toFixed(0)} / 100</div><div class="score-dist-label">Điểm theo luật · không phải xác suất</div></div><div class="score-dist-item"><div class="score-dist-val">${esc(levelLabels[heuristic.risk_level] || heuristic.risk_level || 'Chưa xác định')}</div><div class="score-dist-label">Mức tạm thời</div></div></div>` : ''}<div class="empty-detail-desc" style="margin-top:8px">${esc(heuristic.disclaimer || 'Đây là đánh giá sơ bộ từ các luật, không phải kết quả model.')}</div><div class="empty-detail-desc">Ngưỡng tạm thời: vừa ${Number(heuristic.thresholds?.medium ?? 20)}, cao ${Number(heuristic.thresholds?.high ?? 40)}, nghiêm trọng ${Number(heuristic.thresholds?.critical ?? 70)} điểm.</div><div class="empty-detail-desc">Feed URL công khai: ${esc(feedStatusLabels[heuristic.public_url_feed_status] || heuristic.public_url_feed_status || 'chưa xác định')}${heuristic.public_url_feed_entries ? ` · ${Number(heuristic.public_url_feed_entries).toLocaleString('vi-VN')} URL` : ''}${heuristic.public_url_feed_updated_at_utc ? ` · cập nhật ${esc(heuristic.public_url_feed_updated_at_utc)}` : ''}.</div><div class="empty-detail-desc">Phương pháp: ${esc(heuristic.method || 'nhóm luật có thể giải thích')}.</div><div class="empty-detail-desc">Cách tính: ${esc(heuristic.calculation || 'điểm trọng số của luật, không phải xác suất')}.</div></div>`
+    ? `<div class="detail-section"><div class="detail-section-title">Đánh giá dấu hiệu cơ bản (Heuristic)</div>${Number.isFinite(Number(heuristic.score)) ? `<div class="score-dist"><div class="score-dist-item"><div class="score-dist-val">${Number(heuristic.score).toFixed(0)} / 100</div><div class="score-dist-label">Mức cảnh báo sơ bộ</div></div><div class="score-dist-item"><div class="score-dist-val">${esc(levelLabels[heuristic.risk_level] || heuristic.risk_level || 'Chưa xác định')}</div><div class="score-dist-label">Nhận định tạm thời</div></div></div>` : ''}<div class="signal-desc" style="margin-top:8px">Đối chiếu danh sách lừa đảo công khai: <strong>${esc(feedStatusLabels[heuristic.public_url_feed_status] || heuristic.public_url_feed_status || 'chưa xác định')}</strong>${heuristic.public_url_feed_entries ? ` (${Number(heuristic.public_url_feed_entries).toLocaleString('vi-VN')} địa chỉ)` : ''}.</div><details class="tech-details"><summary>Cách tính & ngưỡng tham khảo</summary><div class="signal-desc">${esc(heuristic.disclaimer || 'Đây là đánh giá sơ bộ từ các dấu hiệu; hãy cân nhắc cùng thông tin khác.')}</div><div class="signal-desc">Ngưỡng tham khảo: vừa ${Number(heuristic.thresholds?.medium ?? 20)}, cao ${Number(heuristic.thresholds?.high ?? 40)}, rất cao ${Number(heuristic.thresholds?.critical ?? 70)} điểm.</div><div class="signal-desc">Phương pháp: ${esc(heuristic.method || 'nhóm dấu hiệu có thể giải thích')}.</div><div class="signal-desc">Cách tính: ${esc(heuristic.calculation || 'điểm trọng số của dấu hiệu, không phải xác suất')}.</div>${heuristic.public_url_feed_updated_at_utc ? `<div class="signal-desc">Cập nhật feed lúc: ${esc(heuristic.public_url_feed_updated_at_utc)}</div>` : ''}</details></div>`
     : `<div class="detail-section"><div class="detail-section-title">Đánh giá theo luật</div><div class="empty-detail-desc">Backend chưa trả về đánh giá heuristic.</div></div>`;
 
   const indicatorRows = (result.rule_indicators || []).map(item => `
@@ -1962,10 +1945,14 @@ function renderPhishingDetail(result) {
     </div>`).join('');
   const recommendations = (heuristic?.recommendations || []).map(item => `<li>${esc(item)}</li>`).join('');
   const keywordLabels = { login: 'Ngôn từ đăng nhập', account_verification: 'Xác minh tài khoản', otp: 'Mã OTP / xác thực', banking_payment: 'Ngân hàng / thanh toán', urgency_threat: 'Khẩn cấp / đe dọa', prize_reward: 'Giải thưởng / quà tặng' };
-  const keywordRows = Object.entries(content.keyword_categories || {}).map(([key, item]) => {
+  const matchedKeywords = [];
+  const unmatchedKeywords = [];
+  for (const [key, item] of Object.entries(content.keyword_categories || {})) {
     const matches = Array.isArray(item?.matches) ? item.matches : [];
-    return `<div class="signal-desc"><strong>${esc(keywordLabels[key] || key)}:</strong> ${matches.length ? matches.map(esc).join(', ') : 'Không tìm thấy cụm từ khớp'}</div>`;
-  }).join('');
+    const label = keywordLabels[key] || key;
+    if (matches.length) matchedKeywords.push(`<div class="signal-desc"><strong>${esc(label)}:</strong> ${matches.map(esc).join(', ')}</div>`);
+    else unmatchedKeywords.push(label);
+  }
   const urlRows = [
     ['Độ dài URL', `${Number(url.url_length || 0)} ký tự`], ['Độ dài tên miền', `${Number(url.domain_length || 0)} ký tự`],
     ['Tên miền phụ', `${Number(url.subdomain_count || 0)}${url.subdomains ? ` · ${esc(url.subdomains)}` : ''}`],
@@ -1976,49 +1963,46 @@ function renderPhishingDetail(result) {
     ['Unicode / punycode', url.has_unicode_or_punycode ? 'Có dấu hiệu' : 'Không phát hiện'],
   ].map(([label, value]) => `<div class="signal-desc"><strong>${esc(label)}:</strong> ${value}</div>`).join('');
   const modelExplanation = result.model_explanation || {};
-  const modelEvidence = (modelExplanation.items || []).map(item => `<div class="signal-item"><div class="signal-info"><div class="signal-name">${esc(item.name)}</div>${(item.evidence || []).map(evidence => `<div class="signal-desc">${esc(evidence)}</div>`).join('')}${Number.isFinite(item.contribution) ? `<div class="signal-desc">Mức đóng góp do model cung cấp: ${item.contribution} ${esc(item.contribution_scale || '')}</div>` : ''}</div></div>`).join('');
-  const modelXaiSection = `<div class="detail-section"><div class="detail-section-title">Giải thích model Phishing (XAI) · ${esc(getPipelineStatusLabel(modelExplanation.status || 'NOT_AVAILABLE'))}</div>${modelEvidence || `<div class="empty-detail-desc">${esc(modelExplanation.message || 'Model chưa cung cấp bằng chứng giải thích.')}</div>`}${(modelExplanation.limitations || []).map(value => `<div class="empty-detail-desc">${esc(value)}</div>`).join('')}</div>`;
-  const ruleExplanation = result.rule_explanation || {};
+  const modelEvidence = (modelExplanation.items || []).map(item => `<div class="signal-item"><div class="signal-info"><div class="xai-factor-header"><span class="signal-name">${esc(item.name)}</span>${formatXaiBadge(item)}</div>${(item.evidence || []).map(evidence => `<div class="signal-desc">${esc(evidence)}</div>`).join('')}</div></div>`).join('');
+  const modelXaiSection = `<div class="detail-section"><div class="detail-section-title">Giải thích từ AI (XAI) · ${esc(getPipelineStatusLabel(modelExplanation.status || 'NOT_AVAILABLE'))}</div>${modelEvidence || `<div class="empty-detail-desc">${esc(modelExplanation.message || 'Model chưa cung cấp bằng chứng giải thích.')}</div>`}${(modelExplanation.limitations || []).length ? `<details class="tech-details"><summary>Lưu ý & giới hạn XAI</summary>${(modelExplanation.limitations || []).map(value => `<div class="signal-desc">${esc(value)}</div>`).join('')}</details>` : ''}</div>`;
   const redirectState = behavior.redirect_count == null ? 'Trình duyệt chưa ghi nhận' : `${Number(behavior.redirect_count)} lần ghi nhận`;
   const urlDisplay = url.scanned_url || (url.domain ? `${url.has_https ? 'https' : 'http'}://${url.domain}/` : 'Không có URL');
+  const verificationNotice = isVerificationInterstitial(State.currentTitle)
+    ? '<div class="scanner-notice">Trang hiện chỉ hiển thị bước xác minh hoặc bảo vệ. Kết quả có thể không phản ánh nội dung của trang gốc.</div>'
+    : '';
 
   container.innerHTML = `
     <div class="detail-section">
-      <div class="detail-section-title">Phishing · ${esc(getPipelineStatusLabel(status))}</div>
-      <div class="signal-desc">URL đã phân tích: ${esc(urlDisplay)}</div>
-      <div class="signal-desc">Tên miền: ${esc(url.domain || 'Không có dữ liệu')} · tên miền đăng ký: ${esc(url.registered_domain || 'Không có dữ liệu')}</div>
+      <div class="detail-section-title">Trang web · ${esc(getPipelineStatusLabel(status))}</div>
+      <div class="signal-desc">URL: ${esc(urlDisplay)}</div>
+      <div class="signal-desc">Tên miền đăng ký: ${esc(url.registered_domain || url.domain || 'Không có dữ liệu')}</div>
       ${result.error ? `<div class="signal-desc">Thông tin lỗi: ${esc(result.error)}</div>` : ''}
     </div>
+    ${verificationNotice}
     ${modelState}
     ${status === 'COMPLETED' ? '' : renderModelPredictions(result.model_predictions)}
     ${heuristicSection}
-    <div class="detail-section"><div class="detail-section-title">Giải thích luật · heuristic · ${esc(getPipelineStatusLabel(ruleExplanation.status || 'NOT_AVAILABLE'))}</div><div class="empty-detail-desc">Các dấu hiệu này đến từ bộ luật, được tách riêng khỏi XAI và điểm model.</div></div>
     <div class="detail-section">
       <div class="detail-section-title">Dấu hiệu theo luật (${(result.rule_indicators || []).length})</div>
-      ${indicatorRows || '<div class="empty-detail-desc">Không có luật nào khớp với metadata đã thu thập. Điều này không đồng nghĩa trang đã được xác nhận an toàn.</div>'}
-    </div>
-    <div class="detail-section">
-      <div class="detail-section-title">Phân tích URL</div>
-      <div class="signal-desc">Tên miền đăng ký: ${esc(url.registered_domain || 'Chưa rõ')} · TLD: ${esc(url.tld || 'Chưa rõ')}</div>
-      ${urlRows}
-      <div class="signal-desc">Đối chiếu thương hiệu: ${esc(url.brand_match?.match_type || 'Không phát hiện')} ${url.brand_match?.brand ? `(${esc(url.brand_match.brand)})` : ''}</div>
-      <div class="signal-desc">Chuyển hướng: ${esc(redirectState)} · khai báo meta refresh: ${Number(url.meta_refresh_count || 0)}</div>
-      <div class="signal-desc">Backend không mở hoặc truy cập các địa chỉ chuyển hướng.</div>
-    </div>
-    <div class="detail-section">
-      <div class="detail-section-title">Phân tích nội dung</div>
-      <div class="signal-desc">Tiêu đề: ${esc(content.title || 'Không có dữ liệu')} · độ dài văn bản nhìn thấy: ${Number(content.text_length || 0)} ký tự</div>
-      <div class="signal-desc">Biểu mẫu: ${Number(content.form_count || 0)} · biểu mẫu mật khẩu: ${Number(content.password_form_count || 0)} · liên kết ngoài: ${Number(content.external_link_count || 0)}</div>
-      ${keywordRows}
-      <div class="signal-desc">Tên miền ngoài được tham chiếu: ${esc((content.external_link_domains || []).join(', ') || 'Không ghi nhận')}</div>
-    </div>
-    <div class="detail-section">
-      <div class="detail-section-title">Metadata hành vi</div>
-      <div class="signal-desc">Form gửi dữ liệu ra ngoài: ${Number(behavior.external_form_count || 0)} · form mật khẩu: ${Number(behavior.password_form_count || 0)} · form có trường email/thanh toán: ${Number(behavior.sensitive_field_form_count || 0)}</div>
-      <div class="signal-desc">Liên kết mở cửa sổ mới: ${Number(behavior.new_window_link_count || 0)} · script: ${Number(content.script_count || 0)} · iframe: ${Number(content.iframe_count || 0)}</div>
-      <div class="signal-desc">Chuyển hướng: ${esc(redirectState)} · cửa sổ bật lên: ${behavior.popup_count == null ? 'Chưa ghi nhận' : Number(behavior.popup_count)}</div>
+      ${indicatorRows || '<div class="empty-detail-desc">Không có dấu hiệu đáng ngờ nào khớp với bộ luật cơ bản.</div>'}
     </div>
     ${recommendations ? `<div class="detail-section"><div class="detail-section-title">Khuyến nghị</div><ul>${recommendations}</ul></div>` : ''}
+    <div class="detail-section">
+      <div class="detail-section-title">Biểu mẫu & nội dung trang</div>
+      <div class="signal-desc">Biểu mẫu: ${Number(content.form_count || 0)} · biểu mẫu mật khẩu: ${Number(content.password_form_count || 0)} · form gửi ra ngoài: ${Number(behavior.external_form_count || 0)}</div>
+      ${matchedKeywords.length ? matchedKeywords.join('') : '<div class="signal-desc">Không phát hiện nhóm từ khóa nhạy cảm nào trên văn bản hiển thị.</div>'}
+      <details class="tech-details">
+        <summary>Thông số kỹ thuật URL & cấu trúc trang</summary>
+        <div class="signal-desc">Tên miền đăng ký: ${esc(url.registered_domain || 'Chưa rõ')} · TLD: ${esc(url.tld || 'Chưa rõ')}</div>
+        ${urlRows}
+        <div class="signal-desc">Đối chiếu thương hiệu: ${esc(url.brand_match?.match_type || 'Không phát hiện')} ${url.brand_match?.brand ? `(${esc(url.brand_match.brand)})` : ''}</div>
+        <div class="signal-desc">Tiêu đề: ${esc(content.title || 'Không có dữ liệu')} · văn bản nhìn thấy: ${Number(content.text_length || 0)} ký tự</div>
+        <div class="signal-desc">Liên kết ngoài: ${Number(content.external_link_count || 0)} · mở cửa sổ mới: ${Number(behavior.new_window_link_count || 0)} · script: ${Number(content.script_count || 0)} · iframe: ${Number(content.iframe_count || 0)}</div>
+        <div class="signal-desc">Chuyển hướng: ${esc(redirectState)} · meta refresh: ${Number(url.meta_refresh_count || 0)} · cửa sổ bật lên: ${behavior.popup_count == null ? 'Chưa ghi nhận' : Number(behavior.popup_count)}</div>
+        ${unmatchedKeywords.length ? `<div class="signal-desc">Nhóm từ khóa không khớp: ${esc(unmatchedKeywords.join(', '))}</div>` : ''}
+        <div class="signal-desc">Tên miền ngoài được tham chiếu: ${esc((content.external_link_domains || []).join(', ') || 'Không ghi nhận')}</div>
+      </details>
+    </div>
     ${modelXaiSection}
   `;
 }
@@ -2032,34 +2016,250 @@ function branchResponse(fusion, branchName) {
   if (response) return response;
   return {
     success: false, status: fusion?.[branchName]?.status || 'MODEL_ERROR',
-    overall_score: null, classification: null, error: fusion?.[branchName]?.error || 'Branch response unavailable.',
+    overall_score: null, classification: null, error: fusion?.[branchName]?.error || 'Chưa nhận được phản hồi từ bộ phân tích nhánh.',
     media_count: 0, flagged_count: null, items: [], signals_count: 0, signals: [],
     url_analysis: {}, xai: { factors: [] }, model_version: '',
   };
 }
 
+function notifyScanCompleteBadge(tabId, fusion = null, phishingResult = null) {
+  if (!tabId || typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return;
+  const heuristic = phishingResult?.heuristic_analysis;
+  const phishingThreat = !fusion && phishingResult && (
+    String(phishingResult.classification || '').toUpperCase() === 'PHISHING'
+    || heuristic?.public_url_feed_match === true
+    || heuristic?.risk_level === 'CRITICAL'
+    || (Array.isArray(phishingResult.model_predictions)
+      && phishingResult.model_predictions.some(m => String(m?.classification || '').toUpperCase() === 'PHISHING'))
+  );
+  chrome.runtime.sendMessage({
+    action: 'scanComplete',
+    tabId,
+    fusionStatus: fusion?.status || 'NO_DATA',
+    multimodalDecision: fusion?.multimodal_fusion?.decision || null,
+    phishingDecision: phishingThreat ? 'PHISHING_SIGNAL' : null,
+  }).catch(() => { });
+}
+
+function scoreImageCandidate(item) {
+  const width = Number(item?.width) || 0;
+  const height = Number(item?.height) || 0;
+  const area = width * height;
+  const ratio = height > 0 ? width / height : 1;
+  const alt = `${item?.alt || ''} ${item?.src || ''}`.toLowerCase();
+  let weight = Math.min(area, 640000);
+  if (width >= 120 && height >= 120) weight += 120000;
+  if (ratio >= 0.45 && ratio <= 2.2) weight += 80000;
+  if (ratio > 4 || ratio < 0.25) weight -= 150000;
+  if (/\b(logo|icon|favicon|sprite|badge|emoji)\b/i.test(alt)) weight -= 160000;
+  if (/\.svg(\?|$)/i.test(String(item?.src || ''))) weight -= 250000;
+  return weight;
+}
+
+async function detectFaceInImageUrl(imageUrl, timeoutMs = 1300) {
+  if (!imageUrl || /\.svg(\?|$)/i.test(imageUrl)) return 'no_face';
+  return new Promise(resolve => {
+    let settled = false;
+    const done = outcome => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(outcome);
+    };
+    const timer = setTimeout(() => done('unknown'), timeoutMs);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = async () => {
+      try {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h) { done('unknown'); return; }
+        const scale = Math.min(1, 320 / Math.max(w, h));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(w * scale));
+        canvas.height = Math.max(1, Math.round(h * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const res = await YuNetClientFilter.hasFace(imageData);
+        done(res.found ? 'face' : 'no_face');
+      } catch {
+        done('unknown');
+      }
+    };
+    img.onerror = () => done('unknown');
+    img.src = imageUrl;
+  });
+}
+
+async function selectSmartScanImages(mediaItems, maxCount = MAX_SCAN_IMAGES) {
+  const rankedByDom = selectImagesForScan(mediaItems, (mediaItems || []).length);
+  const candidates = rankedByDom
+    .filter(item => item.loaded !== false && !/\.svg(\?|$)/i.test(String(item.src || '')));
+  if (!candidates.length) return [];
+
+  const pool = candidates.slice(0, 15);
+  const faceCandidates = [];
+  const unknownCandidates = [];
+  const noFaceCandidates = [];
+  const budgetDeadline = Date.now() + 4500;
+
+  for (const item of pool) {
+    if (faceCandidates.length >= maxCount || Date.now() > budgetDeadline) {
+      if (faceCandidates.length < maxCount) unknownCandidates.push(item);
+      continue;
+    }
+    const status = await detectFaceInImageUrl(item.src);
+    if (status === 'face') faceCandidates.push(item);
+    else if (status === 'unknown') unknownCandidates.push(item);
+    else noFaceCandidates.push(item);
+  }
+
+  const chosen = [...faceCandidates, ...unknownCandidates];
+  if (!chosen.length) chosen.push(...noFaceCandidates.slice(0, Math.min(3, noFaceCandidates.length)));
+  return chosen.slice(0, maxCount).map(item => ({ ...item }));
+}
+
+function syncPageWarningBanner(tabId, pageUrl, phishingResult = null, fusionResult = null) {
+  if (!tabId || typeof chrome === 'undefined' || !chrome.tabs?.sendMessage) return;
+  const threshold = Number(State.settings.riskThreshold) || CONFIG.RISK_THRESHOLD;
+  let domain = '';
+  try { domain = new URL(pageUrl).hostname; } catch { domain = ''; }
+
+  const relationGraphPolicy = getRelationGraphDecision(fusionResult);
+  const relationGraphIntervention = Boolean(relationGraphPolicy?.shouldWarnPage);
+
+  const phCalibratedDanger = hasCalibratedPhishingDanger(phishingResult, threshold);
+
+  const heuristic = phishingResult?.heuristic_analysis;
+  const feedHit = heuristic?.public_url_feed_match === true;
+  const heuristicCritical = heuristic && (heuristic.risk_level === 'CRITICAL'
+    || (Number.isFinite(Number(heuristic.score)) && Number(heuristic.score) >= threshold));
+
+  if (relationGraphIntervention || phCalibratedDanger || feedHit || heuristicCritical) {
+    const scoreText = relationGraphIntervention
+      ? `${relationGraphPolicy.badge} (đồ thị DOM)`
+      : phCalibratedDanger
+        ? `${Number(phishingResult.overall_score).toFixed(0)}/100`
+        : `${Number(heuristic.score).toFixed(0)}/100 (sơ bộ)`;
+    const level = (feedHit || phCalibratedDanger || heuristicCritical || relationGraphPolicy?.bannerLevel === 'danger')
+      ? 'danger' : 'warning';
+    const title = relationGraphIntervention
+      ? 'Cảnh báo theo đồ thị bằng chứng DOM'
+      : 'Cảnh báo rủi ro trang web';
+    const summary = feedHit
+      ? 'Địa chỉ trang khớp với danh sách trang lừa đảo công khai. Không nên nhập mật khẩu, mã OTP hay thông tin thanh toán.'
+      : relationGraphIntervention
+        ? relationGraphPolicy.summary
+        : 'Phát hiện nhiều dấu hiệu rủi ro cao trên trang này. Hãy kiểm tra kỹ tên miền trước khi đăng nhập hoặc giao dịch.';
+    chrome.tabs.sendMessage(tabId, {
+      action: 'showWarningBanner',
+      payload: { level, title, domain, scoreText, summary },
+    }).catch(() => { });
+  } else {
+    chrome.tabs.sendMessage(tabId, { action: 'hideWarningBanner' }).catch(() => { });
+  }
+}
+
+function loadAndRenderMediaScanner() {
+  State.mediaNotice = '';
+  discoverMedia().then(async items => {
+    State.mediaItems = items;
+    const cacheKey = State.currentTabId ? `media_scan_v2_${State.currentTabId}` : null;
+    const cached = cacheKey ? await safeStorageGet(cacheKey) : {};
+    const scan = cacheKey ? cached[cacheKey] : null;
+    const cachedResults = scan?.url === State.currentUrl ? Object.entries(scan.results || {}) : [];
+    State.mediaResults = new Map(cachedResults.filter(([id, result]) => items.some(item => item.id === id && item.src === result.src)));
+    State.selectedImages.clear();
+    State.selectedVideo = null;
+    State.mediaMode = 'image';
+    State.mediaFilter = '';
+    renderMediaScanner();
+  }).catch(error => {
+    State.mediaItems = [];
+    renderMediaScanner(`Không thể lấy danh sách media: ${error.message}`);
+  });
+}
+
+function setDeepfakeDetailTab(tabName) {
+  State.deepfakeDetailTab = tabName === 'report' ? 'report' : 'scanner';
+  const subtabs = document.getElementById('deepfakeSubtabs');
+  if (subtabs) {
+    subtabs.style.display = State.scannerTabMode ? 'none' : 'flex';
+    subtabs.querySelectorAll('[data-df-tab]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.dfTab === State.deepfakeDetailTab);
+    });
+  }
+  if (State.deepfakeDetailTab === 'report') {
+    renderDeepfakeDetail(State.results?.deepfake || null);
+  } else {
+    loadAndRenderMediaScanner();
+  }
+}
+
+function openDeepfakeDetail({ preferReport = false } = {}) {
+  if (!State.settings.enableDeepfake) {
+    const subtabs = document.getElementById('deepfakeSubtabs');
+    if (subtabs) subtabs.style.display = 'none';
+    document.getElementById('deepfakeDetailContent').innerHTML = `<div class="empty-detail"><div class="empty-detail-title">Tính năng đang tắt</div><div class="empty-detail-desc">Bạn đã tắt mục “Kiểm tra ảnh & video” trong Cài đặt.</div><button class="empty-detail-btn" id="openSettingsFromDf">Mở Cài đặt</button></div>`;
+    document.getElementById('openSettingsFromDf')?.addEventListener('click', () => UI.showView('settingsView'));
+    UI.showView('deepfakeDetailView');
+    return;
+  }
+  const hasReport = Boolean(State.results?.deepfake && Array.isArray(State.results.deepfake.items) && State.results.deepfake.items.length > 0);
+  setDeepfakeDetailTab(preferReport && hasReport ? 'report' : 'scanner');
+  UI.showView('deepfakeDetailView');
+}
+
 async function runScan() {
   if (State.isScanning) return;
+  if (!State.settings.enableDeepfake && !State.settings.enablePhishing) {
+    document.getElementById('riskStatusText').textContent = 'Cả hai tính năng kiểm tra đang bị tắt trong Cài đặt.';
+    return;
+  }
+  if (!State.settings.enableDeepfake && State.settings.enablePhishing) {
+    await runPhishingOnly();
+    return;
+  }
+  if (State.settings.enableDeepfake && !State.settings.enablePhishing) {
+    openDeepfakeDetail({ preferReport: false });
+    return;
+  }
   State.isScanning = true;
   const btn = document.getElementById('scanBtn');
   btn.disabled = true;
   btn.classList.add('scanning');
-  btn.querySelector('span').textContent = 'Đang quét toàn diện…';
+  btn.querySelector('span').textContent = 'Đang kiểm tra trang…';
   UI.setAnalyzing();
+  let activeTabId = null;
   try {
     const tab = await safeGetActiveTab();
     State.currentUrl = tab.url || '';
     State.currentTabId = tab.id || null;
+    activeTabId = tab.id || null;
     UI.setPageInfo(tab);
     if (!/^https?:\/\//i.test(State.currentUrl)) throw new Error('Trang này không cung cấp địa chỉ HTTP hoặc HTTPS để quét.');
     const [media, pageData] = await Promise.all([discoverMedia(), collectPageScanInput(tab)]);
-    const images = selectImagesForScan(media, MAX_SCAN_IMAGES).map(({
-      id, src, type, width, height, context_text, context_source, action_text,
-      dom_relation, dom_container_type, direct_action_link, same_action_container,
-    }) => ({
-      id, src, type, width, height, context_text, context_source, action_text,
-      dom_relation, dom_container_type, direct_action_link, same_action_container,
-    }));
+    State.mediaItems = media;
+    document.getElementById('riskStatusText').textContent = 'Đang sàng lọc ảnh phù hợp trên trang…';
+    const images = (await selectSmartScanImages(media, MAX_SCAN_IMAGES)).map(selected => {
+      const source = media.find(item => item.id === selected.id) || selected || {};
+      return {
+        id: selected.id,
+        src: selected.src,
+        type: selected.type,
+        width: selected.width,
+        height: selected.height,
+        context_text: source.context_text || source.alt || '',
+        context_source: source.context_source || 'NONE',
+        action_text: source.action_text || '',
+        dom_relation: source.dom_relation || 'NONE',
+        dom_container_type: source.dom_container_type || 'none',
+        direct_action_link: Boolean(source.direct_action_link),
+        same_action_container: Boolean(source.same_action_container),
+      };
+    });
+    document.getElementById('riskStatusText').textContent = 'Đang gửi dữ liệu tới dịch vụ phân tích…';
     const fusion = await ApiService.analyzeFusion(State.currentUrl, images, pageData);
     const deepfakeResult = branchResponse(fusion, 'deepfake');
     const phishingResult = branchResponse(fusion, 'phishing');
@@ -2070,19 +2270,26 @@ async function runScan() {
     UI.renderXAI(deepfakeResult, phishingResult, fusion);
     renderDeepfakeDetail(deepfakeResult);
     renderPhishingDetail(phishingResult);
-    notifyScanCompleteBadge(tab.id, fusion);
-    syncPageWarningBanner(tab.id, State.currentUrl, phishingResult, fusion);
     const storedState = JSON.parse(JSON.stringify(State.results));
     storedState.phishing = redactPhishingResultForStorage(storedState.phishing);
     const storedBranchResponse = storedState.fusion?.phishing?.result?.metadata?.response;
     if (storedBranchResponse) {
       storedState.fusion.phishing.result.metadata.response = redactPhishingResultForStorage(storedBranchResponse);
     }
+    const mediaMeta = media.slice(0, 30).map(({ id, alt, title, type, src, thumbnail }) => ({
+      id, alt, title, type,
+      src: String(src || '').startsWith('data:') ? '' : src,
+      thumbnail: String(thumbnail || '').startsWith('data:') ? '' : thumbnail,
+    }));
     const storedPage = buildSafePagePayload(State.currentUrl);
     await safeStorageSet({
-      [`result_v2_${tab.id}`]: { ...storedState, url: storedPage.url,
-        url_metrics: storedPage.dom.page_url_metrics, ts: Date.now() },
+      [`result_v2_${tab.id}`]: {
+        ...storedState, media_meta: mediaMeta, url: storedPage.url,
+        url_metrics: storedPage.dom.page_url_metrics, ts: Date.now()
+      },
     });
+    notifyScanCompleteBadge(tab.id, fusion, phishingResult);
+    syncPageWarningBanner(tab.id, State.currentUrl, phishingResult, fusion);
   } catch (error) {
     console.error('[AI Web] Full scan failed:', error);
     const failureStatus = error.status === 422 ? 'NO_DATA' : 'MODEL_ERROR';
@@ -2091,23 +2298,28 @@ async function runScan() {
     UI.renderOverallResult(failedBranch, failedBranch, State.results.fusion);
     UI.renderDeepfakeModule(failedBranch);
     UI.renderPhishingModule(failedBranch);
+    notifyScanCompleteBadge(activeTabId, null);
   } finally {
     State.isScanning = false;
     btn.disabled = false;
     btn.classList.remove('scanning');
-    btn.querySelector('span').textContent = 'Quét toàn diện';
+    btn.querySelector('span').textContent = getScanButtonLabel(State.scanMode);
   }
 }
 
 async function runPhishingOnly() {
   if (State.isScanning) return;
+  if (!State.settings.enablePhishing) {
+    document.getElementById('riskStatusText').textContent = 'Tính năng kiểm tra trang web đang bị tắt trong Cài đặt.';
+    return;
+  }
   State.isScanning = true;
   const button = document.getElementById('scanBtn');
   if (button) button.disabled = true;
   if (button) { button.classList.add('scanning'); button.querySelector('span').textContent = 'Đang phân tích website…'; }
-  document.getElementById('riskBadge').textContent = 'Đang quét website';
+  document.getElementById('riskBadge').textContent = 'Đang kiểm tra';
   document.getElementById('riskStatusDot').className = 'status-dot analyzing';
-  document.getElementById('riskStatusText').textContent = 'Đang phân tích URL và nội dung trang…';
+  document.getElementById('riskStatusText').textContent = 'Đang xem xét địa chỉ và nội dung trang…';
   document.getElementById('phishingStatus').innerHTML = '<div class="status-dot analyzing"></div>';
   document.getElementById('phishingBody').innerHTML = '<div class="module-idle-state">Đang phân tích…</div>';
   try {
@@ -2118,12 +2330,26 @@ async function runPhishingOnly() {
     if (!/^https?:\/\//i.test(State.currentUrl)) throw new Error('Trang này không cung cấp địa chỉ HTTP hoặc HTTPS để quét.');
     const pageData = await collectPageScanInput(tab);
     const result = await ApiService.analyzePhishing(State.currentUrl, pageData.content || '', (() => { const dom = { ...(pageData.dom || {}) }; delete dom.page_text; return dom; })(), pageData.html_snapshot || '');
-    State.results = { ...(State.results || {}), phishing: result };
+    State.results = { ...(State.results || {}), phishing: result, fusion: null };
     UI.renderPhishingModule(result);
     UI.renderSingleBranchResult('phishing', result);
+    UI.renderXAI(State.results.deepfake, result, {});
     renderPhishingDetail(result);
-    notifyScanCompleteBadge(tab.id, null, result);
-    syncPageWarningBanner(tab.id, State.currentUrl, result, null);
+    if (tab.id) {
+      const storedPage = buildSafePagePayload(State.currentUrl);
+      await safeStorageSet({
+        [`result_v2_${tab.id}`]: {
+          deepfake: State.results.deepfake || null,
+          phishing: redactPhishingResultForStorage(result),
+          fusion: null,
+          url: storedPage.url,
+          url_metrics: storedPage.dom.page_url_metrics,
+          ts: Date.now(),
+        },
+      });
+      notifyScanCompleteBadge(tab.id, null, result);
+      syncPageWarningBanner(tab.id, State.currentUrl, result, null);
+    }
   } catch (error) {
     const failed = { status: error.status === 422 ? 'NO_DATA' : 'MODEL_ERROR', error: error.message, signals: [], items: [] };
     UI.renderPhishingModule(failed);
@@ -2131,30 +2357,13 @@ async function runPhishingOnly() {
     document.getElementById('phishingDetailContent').innerHTML = `<div class="empty-detail"><div class="empty-detail-title">Quét không thành công</div><div class="empty-detail-desc">${escapeHtml(error.message)}</div></div>`;
   } finally {
     State.isScanning = false;
-    if (button) { button.disabled = false; button.classList.remove('scanning'); button.querySelector('span').textContent = 'Quét website'; }
+    if (button) { button.disabled = false; button.classList.remove('scanning'); button.querySelector('span').textContent = getScanButtonLabel(State.scanMode); }
   }
 }
 
 // ============================================================
 // BACKEND HEALTH CHECK
 // ============================================================
-async function checkBackend() {
-  const dot = document.getElementById('backendDot');
-  const status = document.getElementById('backendStatus');
-
-  try {
-    const health = await ApiService.checkHealth(State.settings.apiEndpoint);
-    syncDeepfakeDetectorOptions(health);
-    dot.className = 'model-dot connected';
-    const modules = health.modules || {};
-    const describe = item => item?.loaded ? item.version : 'MODEL_NOT_CONFIGURED';
-    status.textContent = `Backend · DF ${describe(modules.deepfake)} · PH ${describe(modules.phishing)}`;
-  } catch {
-    dot.className = 'model-dot';
-    status.textContent = 'Backend: Chưa kết nối';
-  }
-}
-
 function syncDeepfakeDetectorOptions(health) {
   const select = document.getElementById('deepfakeDetector');
   if (!select) return;
@@ -2164,28 +2373,88 @@ function syncDeepfakeDetectorOptions(health) {
   if (!configured.length) return;
 
   const requested = State.settings.deepfakeDetector || select.value;
-  const defaultName = health.model.default_detector || configured[0];
+  const fallback = health.model.default_detector || configured[0];
   const labels = {
-    dinov2_frequency: 'DINOv2 ViT-B/14 + block-DCT',
-    xception_frequency_v2_deepfakefusion: 'Xception + DCT · DeepfakeFusion',
-    xception_frequency_v2: 'Xception + DCT · FF++',
+    dinov2_frequency: 'DINOv2 ViT-B/14 + DCT · seed 42',
+    xception_frequency_v2: 'Xception + DCT',
     resnet18_best_model: 'ResNet18 · best_model.pth',
   };
   select.replaceChildren();
-  for (const name of configured) {
+  configured.forEach(name => {
     const option = document.createElement('option');
     option.value = name;
     option.textContent = labels[name] || name;
     select.appendChild(option);
-  }
+  });
   select.value = configured.includes(requested) ? requested
-    : configured.includes(defaultName) ? defaultName : configured[0];
+    : configured.includes(fallback) ? fallback : configured[0];
   State.settings.deepfakeDetector = select.value;
+}
+
+async function checkBackend() {
+  const dot = document.getElementById('backendDot');
+  const status = document.getElementById('backendStatus');
+
+  try {
+    const health = await ApiService.checkHealth(State.settings.apiEndpoint);
+    syncDeepfakeDetectorOptions(health);
+    dot.className = 'model-dot connected';
+    const modules = health.modules || {};
+    const describe = item => item?.loaded ? 'Sẵn sàng' : 'Chưa sẵn sàng';
+    status.textContent = 'Đã kết nối';
+    status.title = `Ảnh & video: ${describe(modules.deepfake)} · Trang web: ${describe(modules.phishing)}`;
+    document.getElementById('deepfakeModelName').textContent = describe(modules.deepfake);
+    document.getElementById('phishingModelName').textContent = describe(modules.phishing);
+  } catch {
+    dot.className = 'model-dot';
+    status.textContent = 'Chưa kết nối dịch vụ';
+    status.title = 'Kiểm tra địa chỉ máy chủ trong phần Cài đặt.';
+    document.getElementById('deepfakeModelName').textContent = 'Chưa kết nối dịch vụ';
+    document.getElementById('phishingModelName').textContent = 'Chưa kết nối dịch vụ';
+  }
 }
 
 // ============================================================
 // SETTINGS
 // ============================================================
+function applyModuleSettings() {
+  const dfEnabled = Boolean(State.settings.enableDeepfake);
+  const phEnabled = Boolean(State.settings.enablePhishing);
+  const fullBtn = document.getElementById('fullScanMode');
+  const phBtn = document.getElementById('phishingScanMode');
+  const dfBtn = document.getElementById('deepfakeScanMode');
+  const scanBtn = document.getElementById('scanBtn');
+  if (fullBtn) fullBtn.disabled = !(dfEnabled && phEnabled);
+  if (phBtn) phBtn.disabled = !phEnabled;
+  if (dfBtn) dfBtn.disabled = !dfEnabled;
+
+  if (!dfEnabled && !phEnabled) {
+    if (scanBtn) {
+      scanBtn.disabled = true;
+      scanBtn.querySelector('span').textContent = 'Đã tắt kiểm tra trong Cài đặt';
+    }
+    return;
+  }
+  if (scanBtn && !State.isScanning) scanBtn.disabled = false;
+  let targetMode = State.scanMode;
+  if (targetMode === 'full' && !(dfEnabled && phEnabled)) {
+    targetMode = phEnabled ? 'phishing' : 'deepfake';
+  } else if (targetMode === 'phishing' && !phEnabled) {
+    targetMode = dfEnabled ? 'deepfake' : 'phishing';
+  } else if (targetMode === 'deepfake' && !dfEnabled) {
+    targetMode = phEnabled ? 'phishing' : 'deepfake';
+  }
+  State.scanMode = targetMode;
+  for (const button of document.querySelectorAll('.scan-mode')) {
+    const selected = button.dataset.mode === targetMode && !button.disabled;
+    button.classList.toggle('selected', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  }
+  if (scanBtn && !State.isScanning) {
+    scanBtn.querySelector('span').textContent = getScanButtonLabel(targetMode);
+  }
+}
+
 async function loadSettings() {
   const stored = await safeStorageGet('deepguard_settings');
   if (stored.deepguard_settings) {
@@ -2198,10 +2467,11 @@ async function loadSettings() {
   document.getElementById('togglePhishing').checked = State.settings.enablePhishing;
   document.getElementById('toggleAutoScan').checked = false;
   document.getElementById('toggleAutoScan').disabled = true;
-  document.getElementById('toggleAutoScan').title = 'Media chỉ được quét sau khi bạn chủ động chọn.';
+  document.getElementById('toggleAutoScan').title = 'Tính năng này hiện chưa khả dụng.';
   document.getElementById('toggleXai').checked = State.settings.showXai;
   document.getElementById('riskThreshold').value = State.settings.riskThreshold;
   document.getElementById('thresholdVal').textContent = State.settings.riskThreshold;
+  applyModuleSettings();
 }
 
 async function saveSettings() {
@@ -2211,11 +2481,26 @@ async function saveSettings() {
     enablePhishing: document.getElementById('togglePhishing').checked,
     autoScan: false,
     showXai: document.getElementById('toggleXai').checked,
-    riskThreshold: parseInt(document.getElementById('riskThreshold').value),
-    deepfakeDetector: document.getElementById('deepfakeDetector').value
-      || State.settings.deepfakeDetector,
+    riskThreshold: parseInt(document.getElementById('riskThreshold').value, 10) || CONFIG.RISK_THRESHOLD,
+    deepfakeDetector: document.getElementById('deepfakeDetector').value || State.settings.deepfakeDetector,
   };
   await safeStorageSet({ deepguard_settings: State.settings });
+  applyModuleSettings();
+  if (State.results) {
+    if (State.results.fusion) {
+      UI.renderOverallResult(State.results.deepfake, State.results.phishing, State.results.fusion);
+      UI.renderDeepfakeModule(State.results.deepfake);
+      UI.renderPhishingModule(State.results.phishing);
+      notifyScanCompleteBadge(State.currentTabId, State.results.fusion, State.results.phishing);
+      syncPageWarningBanner(State.currentTabId, State.currentUrl, State.results.phishing, State.results.fusion);
+    } else if (State.results.phishing) {
+      UI.renderPhishingModule(State.results.phishing);
+      UI.renderSingleBranchResult('phishing', State.results.phishing);
+      notifyScanCompleteBadge(State.currentTabId, null, State.results.phishing);
+      syncPageWarningBanner(State.currentTabId, State.currentUrl, State.results.phishing, null);
+    }
+    UI.renderXAI(State.results.deepfake, State.results.phishing, State.results.fusion || {});
+  }
 
   const btn = document.getElementById('saveSettingsBtn');
   btn.textContent = '✓ Đã lưu!';
@@ -2229,12 +2514,12 @@ const MEDIA_SCAN_HANDOFF_ID = new URLSearchParams(window.location.search).get('m
 if (MEDIA_SCAN_HANDOFF_ID) document.documentElement.classList.add('scanner-tab');
 
 document.addEventListener('DOMContentLoaded', async () => {
-  bindImageRegionControls();
   await loadSettings();
-  // Backend health is only status text; don't block popup controls on its 3s timeout.
+  // Health status should not delay opening or interacting with the popup.
   void checkBackend();
   let pendingPersistentScan = false;
 
+  let hasCachedResult = false;
   if (MEDIA_SCAN_HANDOFF_ID) {
     try {
       pendingPersistentScan = await restoreMediaScanHandoff(MEDIA_SCAN_HANDOFF_ID);
@@ -2262,15 +2547,24 @@ document.addEventListener('DOMContentLoaded', async () => {
         const cacheUrl = currentPage?.url || tab.url;
         const sameUrlShape = currentPage && JSON.stringify(result?.url_metrics) === JSON.stringify(currentPage.dom.page_url_metrics);
         if (result && result.url === cacheUrl && sameUrlShape && (Date.now() - result.ts) < 300000) {
+          if (Array.isArray(result.media_meta) && !State.mediaItems.length) {
+            State.mediaItems = result.media_meta;
+          }
           State.results = result;
-          UI.renderOverallResult(result.deepfake, result.phishing, result.fusion);
-          UI.renderDeepfakeModule(result.deepfake);
-          UI.renderPhishingModule(result.phishing);
-          UI.renderXAI(result.deepfake, result.phishing, result.fusion);
-          renderDeepfakeDetail(result.deepfake);
-          renderPhishingDetail(result.phishing);
-          notifyScanCompleteBadge(tab.id, result.fusion);
-          syncPageWarningBanner(tab.id, tab.url, result.phishing, result.fusion);
+          hasCachedResult = true;
+          if (result.fusion) {
+            UI.renderOverallResult(result.deepfake, result.phishing, result.fusion);
+            UI.renderDeepfakeModule(result.deepfake);
+            UI.renderPhishingModule(result.phishing);
+            UI.renderXAI(result.deepfake, result.phishing, result.fusion);
+            renderDeepfakeDetail(result.deepfake);
+            renderPhishingDetail(result.phishing);
+          } else if (result.phishing) {
+            UI.renderPhishingModule(result.phishing);
+            UI.renderSingleBranchResult('phishing', result.phishing);
+            UI.renderXAI(result.deepfake, result.phishing, {});
+            renderPhishingDetail(result.phishing);
+          }
           document.getElementById('scanBtn').querySelector('span').textContent = 'Phân tích lại';
         }
       }
@@ -2279,63 +2573,49 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  // Media analysis always requires explicit selection in the scanner.
-  document.getElementById('scanBtn').querySelector('span').textContent = 'Quét toàn diện';
+  if (!hasCachedResult) {
+    applyModuleSettings();
+  }
 
   // Mở Settings
   document.getElementById('settingsBtn').addEventListener('click', () => UI.showView('settingsView'));
 
-  // Mở Deepfake Detail (kể cả khi chưa scan, hiển thị empty state có nút scan)
-  const openDeepfakeDetail = () => {
-    State.mediaNotice = '';
-    discoverMedia().then(async items => {
-      State.mediaItems = items;
-      const cacheKey = State.currentTabId ? `media_scan_v2_${State.currentTabId}` : null;
-      const cached = cacheKey ? await safeStorageGet(cacheKey) : {};
-      const scan = cacheKey ? cached[cacheKey] : null;
-      const cachedResults = scan?.url === State.currentUrl ? Object.entries(scan.results || {}) : [];
-      State.mediaResults = new Map(cachedResults.filter(([id, result]) => items.some(item => item.id === id && item.src === result.src)));
-      State.imageRegions = new Map(Object.entries(scan?.url === State.currentUrl ? scan.imageRegions || {} : {})
-        .filter(([id, region]) => items.some(item => item.id === id) && isNormalizedImageRegion(region)));
-      State.selectedImages.clear();
-      State.selectedVideo = null;
-      State.mediaMode = 'image';
-      State.mediaFilter = '';
-      renderMediaScanner();
-    }).catch(error => {
-      State.mediaItems = [];
-      renderMediaScanner(`Không thể lấy danh sách media: ${error.message}`);
+  // Mở Deepfake Detail: ưu tiên hiển thị báo cáo nếu vừa quét tổng hợp, hoặc mở scanner chọn media
+  document.querySelectorAll('[data-df-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (State.isScanning) return;
+      setDeepfakeDetailTab(btn.dataset.dfTab);
     });
-    UI.showView('deepfakeDetailView');
-  };
+  });
 
   const modeButtons = [...document.querySelectorAll('.scan-mode')];
   const updateScanMode = mode => {
     if (State.isScanning) return;
+    const targetBtn = modeButtons.find(button => button.dataset.mode === mode);
+    if (targetBtn?.disabled) return;
     State.scanMode = mode;
     for (const button of modeButtons) {
       const selected = button.dataset.mode === mode;
       button.classList.toggle('selected', selected);
       button.setAttribute('aria-pressed', String(selected));
     }
-    const labels = { full: 'Quét toàn diện', phishing: 'Quét website', deepfake: 'Chọn media để quét' };
-    document.getElementById('scanBtn').querySelector('span').textContent = labels[mode];
+    document.getElementById('scanBtn').querySelector('span').textContent = getScanButtonLabel(mode);
   };
   modeButtons.forEach(button => button.addEventListener('click', () => updateScanMode(button.dataset.mode)));
   document.getElementById('scanBtn').addEventListener('click', () => {
-    if (State.scanMode === 'deepfake') openDeepfakeDetail();
+    if (State.scanMode === 'deepfake') openDeepfakeDetail({ preferReport: false });
     else if (State.scanMode === 'phishing') runPhishingOnly();
     else runScan();
   });
 
   document.getElementById('deepfakeDetailBtn').addEventListener('click', (e) => {
     e.stopPropagation();
-    openDeepfakeDetail();
+    openDeepfakeDetail({ preferReport: true });
   });
 
   document.getElementById('deepfakeCard').addEventListener('click', (e) => {
     if (e.target.closest('.module-btn')) return;
-    openDeepfakeDetail();
+    openDeepfakeDetail({ preferReport: true });
   });
 
   // Mở Phishing Detail (kể cả khi chưa scan, hiển thị empty state có nút scan)
@@ -2376,13 +2656,36 @@ document.addEventListener('DOMContentLoaded', async () => {
     resultEl.textContent = 'Đang kiểm tra...';
     resultEl.className = 'conn-result';
     try {
-      await ApiService.checkHealth(endpoint);
+      const health = await ApiService.checkHealth(endpoint);
+      syncDeepfakeDetectorOptions(health);
       resultEl.textContent = '✓ Kết nối thành công';
       resultEl.className = 'conn-result success';
     } catch {
       resultEl.textContent = '✗ Không thể kết nối. Kiểm tra backend đang chạy.';
       resultEl.className = 'conn-result error';
     }
+  });
+
+  // Grad-CAM Lightbox Zoom Modal
+  const closeHeatmapModal = () => {
+    const modal = document.getElementById('heatmapModal');
+    if (modal) modal.style.display = 'none';
+  };
+  document.getElementById('deepfakeDetailContent')?.addEventListener('click', (e) => {
+    const img = e.target.closest('img.gradcam-zoomable');
+    if (!img) return;
+    const modal = document.getElementById('heatmapModal');
+    const modalImg = document.getElementById('heatmapModalImg');
+    const captionEl = document.getElementById('heatmapModalCaption');
+    if (!modal || !modalImg) return;
+    modalImg.src = img.src;
+    if (captionEl) captionEl.textContent = img.dataset.zoomCaption || img.alt || '';
+    modal.style.display = 'flex';
+  });
+  document.getElementById('closeHeatmapModal')?.addEventListener('click', closeHeatmapModal);
+  document.getElementById('heatmapModalBackdrop')?.addEventListener('click', closeHeatmapModal);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeHeatmapModal();
   });
 
   if (pendingPersistentScan) {
@@ -2398,7 +2701,7 @@ window.addEventListener('pagehide', () => {
   State.mediaAbortController?.abort();
   if (State.mediaSessionId) ApiService.finishMediaSession(State.mediaSessionId);
   if (State.selectedVideo && State.currentTabId && typeof chrome !== 'undefined') {
-    chrome.tabs?.sendMessage?.(State.currentTabId, { action: 'restoreVideoAfterCapture', id: State.selectedVideo }).catch(() => {});
+    chrome.tabs?.sendMessage?.(State.currentTabId, { action: 'restoreVideoAfterCapture', id: State.selectedVideo }).catch(() => { });
   }
 });
 

@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="vi">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Web</title>
+  <title>TrustLens AI</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
+
 <body>
 
   <!-- ===== HEADER ===== -->
@@ -13,25 +15,28 @@
     <div class="logo">
       <div class="logo-icon">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-          <path d="M12 2L3 7v6c0 5.25 3.75 10.15 9 11.35C17.25 23.15 21 18.25 21 13V7L12 2z" fill="url(#shieldGrad)"/>
-          <path d="M9 12l2 2 4-4" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M12 2L3 6.5v5.5c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V6.5L12 2z" fill="url(#shieldGrad)" />
+          <circle cx="11.5" cy="11.2" r="3.6" stroke="#fff" stroke-width="1.8" />
+          <circle cx="11.5" cy="11.2" r="1.1" fill="#fff" />
+          <path d="M14.2 13.9l2.4 2.4" stroke="#fff" stroke-width="1.8" stroke-linecap="round" />
           <defs>
             <linearGradient id="shieldGrad" x1="3" y1="2" x2="21" y2="24" gradientUnits="userSpaceOnUse">
-              <stop stop-color="#6366f1"/>
-              <stop offset="1" stop-color="#8b5cf6"/>
+              <stop stop-color="#6366f1" />
+              <stop offset="1" stop-color="#8b5cf6" />
             </linearGradient>
           </defs>
         </svg>
       </div>
       <div class="logo-text">
-        <div class="brand-line"><span class="logo-name">AI Web</span><span class="logo-badge">Beta</span></div>
-        <span class="logo-subtitle">AI Web Protection</span>
+        <div class="brand-line"><span class="logo-name">TrustLens AI</span><span class="logo-badge">Beta</span></div>
+        <span class="logo-subtitle">Lướt web an tâm hơn</span>
       </div>
     </div>
     <button class="icon-btn" id="settingsBtn" title="Cài đặt" aria-label="Mở cài đặt">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <circle cx="12" cy="12" r="3"/>
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        <circle cx="12" cy="12" r="3" />
+        <path
+          d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
       </svg>
     </button>
   </header>
@@ -43,12 +48,13 @@
     <div class="url-bar">
       <div class="url-icon">
         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="10"/>
-          <line x1="2" y1="12" x2="22" y2="12"/>
-          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+          <circle cx="12" cy="12" r="10" />
+          <line x1="2" y1="12" x2="22" y2="12" />
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
         </svg>
       </div>
-      <div class="url-copy"><span class="url-text" id="currentUrl" title="">Đang tải trang…</span><span class="site-title" id="siteTitle">Trang hiện tại</span></div>
+      <div class="url-copy"><span class="url-text" id="currentUrl" title="">Đang tải trang…</span><span
+          class="site-title" id="siteTitle">Trang hiện tại</span></div>
       <span class="https-label" id="httpsLabel">—</span>
       <div class="url-status" id="urlStatusDot" aria-hidden="true"></div>
     </div>
@@ -58,46 +64,40 @@
       <div class="risk-inner">
 
         <!-- Left: Score Circle -->
-        <div class="risk-score-circle" id="riskCircle">
+        <div class="risk-score-circle" id="riskCircle" role="img" aria-label="Điểm rủi ro tổng hợp trên 100">
           <!-- SVG ring sẽ inject qua JS -->
           <svg viewBox="0 0 86 86" id="ringsvg">
-            <circle cx="43" cy="43" r="38" fill="none" stroke="#22223a" stroke-width="6"/>
-            <circle cx="43" cy="43" r="38" fill="none"
-              stroke="url(#ringGrad)" stroke-width="6"
-              stroke-linecap="round"
-              stroke-dasharray="238.76"
-              stroke-dashoffset="238.76"
-              id="ringFill"
-              transform="rotate(-90 43 43)"
-            />
+            <circle cx="43" cy="43" r="38" fill="none" stroke="#22223a" stroke-width="6" />
+            <circle cx="43" cy="43" r="38" fill="none" stroke="url(#ringGrad)" stroke-width="6" stroke-linecap="round"
+              stroke-dasharray="238.76" stroke-dashoffset="238.76" id="ringFill" transform="rotate(-90 43 43)" />
             <defs>
               <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%"   stop-color="#6366f1"/>
-                <stop offset="100%" stop-color="#8b5cf6"/>
+                <stop offset="0%" stop-color="#6366f1" />
+                <stop offset="100%" stop-color="#8b5cf6" />
               </linearGradient>
               <linearGradient id="ringGradSafe" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%"   stop-color="#10b981"/>
-                <stop offset="100%" stop-color="#34d399"/>
+                <stop offset="0%" stop-color="#10b981" />
+                <stop offset="100%" stop-color="#34d399" />
               </linearGradient>
               <linearGradient id="ringGradWarn" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%"   stop-color="#f59e0b"/>
-                <stop offset="100%" stop-color="#fb923c"/>
+                <stop offset="0%" stop-color="#f59e0b" />
+                <stop offset="100%" stop-color="#fb923c" />
               </linearGradient>
               <linearGradient id="ringGradDanger" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%"   stop-color="#fb923c"/>
-                <stop offset="100%" stop-color="#f43f5e"/>
+                <stop offset="0%" stop-color="#fb923c" />
+                <stop offset="100%" stop-color="#f43f5e" />
               </linearGradient>
             </defs>
           </svg>
           <span class="risk-score-num" id="gaugeValue">--</span>
-          <span class="risk-score-max">/ 100</span>
+          <span class="risk-score-max" id="gaugeMax">/ 100</span>
         </div>
 
         <!-- Right: Labels + sub-score bars -->
         <div class="risk-info">
           <div class="risk-label-row">
-            <span class="risk-title">Đánh giá an ninh</span>
-            <span class="risk-badge" id="riskBadge">Chưa quét</span>
+            <span class="risk-title">Mức độ rủi ro</span>
+            <span class="risk-badge" id="riskBadge" aria-live="polite">Chưa kiểm tra</span>
           </div>
 
           <div class="sub-scores">
@@ -105,10 +105,12 @@
             <div class="sub-score-row">
               <div class="sub-score-header">
                 <span class="sub-score-name">
-                  <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="2.5" style="vertical-align:middle;margin-right:3px">
-                    <path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/>
+                  <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="2.5"
+                    style="vertical-align:middle;margin-right:3px">
+                    <path d="M23 7l-7 5 7 5V7z" />
+                    <rect x="1" y="5" width="15" height="14" rx="2" />
                   </svg>
-                  Deepfake · điểm model
+                  Ảnh & video
                 </span>
                 <span class="sub-score-val score-safe" id="deepfakeSubVal">--</span>
               </div>
@@ -121,11 +123,14 @@
             <div class="sub-score-row">
               <div class="sub-score-header">
                 <span class="sub-score-name">
-                  <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2.5" style="vertical-align:middle;margin-right:3px">
-                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-                    <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+                  <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2.5"
+                    style="vertical-align:middle;margin-right:3px">
+                    <path
+                      d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                    <line x1="12" y1="9" x2="12" y2="13" />
+                    <line x1="12" y1="17" x2="12.01" y2="17" />
                   </svg>
-                  Phishing · điểm model
+                  Trang web
                 </span>
                 <span class="sub-score-val score-safe" id="phishingSubVal">--</span>
               </div>
@@ -135,10 +140,12 @@
             </div>
           </div>
 
+          <p class="score-hint">Điểm giúp tham khảo, không phải lúc nào cũng là xác suất.</p>
+
           <!-- Status line -->
           <div class="risk-status-row">
             <div class="status-dot idle" id="riskStatusDot"></div>
-            <span id="riskStatusText">Chọn chế độ để bắt đầu phân tích</span>
+            <span id="riskStatusText" aria-live="polite">Chọn nội dung cần kiểm tra để bắt đầu</span>
           </div>
         </div>
 
@@ -146,22 +153,32 @@
     </div>
 
     <!-- ===== SCAN BUTTON ===== -->
-    <div class="scan-mode-heading"><span>Chế độ quét</span><small>Chọn phạm vi phân tích</small></div>
+    <div class="scan-mode-heading"><span>Bạn muốn kiểm tra gì?</span><small>Chọn một mục</small></div>
     <div class="scan-mode-actions" role="group" aria-label="Chọn chế độ quét">
       <button type="button" class="scan-mode selected" id="fullScanMode" data-mode="full" aria-pressed="true">
-        <span class="mode-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v5c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V6l-8-3Z"/><path d="m8.5 12 2.3 2.3 4.8-5"/></svg></span><span class="mode-copy"><strong>Toàn diện</strong><small>Website + media</small></span>
+        <span class="mode-icon"><svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3 4 6v5c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V6l-8-3Z" />
+            <path d="m8.5 12 2.3 2.3 4.8-5" />
+          </svg></span><span class="mode-copy"><strong>Tất cả</strong><small>Trang + ảnh/video</small></span>
       </button>
       <button type="button" class="scan-mode" id="phishingScanMode" data-mode="phishing" aria-pressed="false">
-        <span class="mode-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></span><span class="mode-copy"><strong>Phishing</strong><small>URL + nội dung</small></span>
+        <span class="mode-icon"><svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+          </svg></span><span class="mode-copy"><strong>Trang web</strong><small>Tìm dấu hiệu lừa đảo</small></span>
       </button>
       <button type="button" class="scan-mode" id="deepfakeScanMode" data-mode="deepfake" aria-pressed="false">
-        <span class="mode-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/></svg></span><span class="mode-copy"><strong>Deepfake</strong><small>Chọn ảnh/video</small></span>
+        <span class="mode-icon"><svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <circle cx="8.5" cy="9" r="1.5" />
+            <path d="m21 15-5-5L5 20" />
+          </svg></span><span class="mode-copy"><strong>Ảnh/video</strong><small>Tìm dấu hiệu giả</small></span>
       </button>
     </div>
     <button class="scan-btn" id="scanBtn">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-        <circle cx="12" cy="12" r="3"/>
+        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+        <circle cx="12" cy="12" r="3" />
       </svg>
       <span>Quét toàn diện</span>
       <div class="scan-pulse" id="scanPulse"></div>
@@ -175,12 +192,13 @@
         <div class="module-header">
           <div class="module-icon deepfake-icon">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/>
+              <path d="M23 7l-7 5 7 5V7z" />
+              <rect x="1" y="5" width="15" height="14" rx="2" />
             </svg>
           </div>
           <div class="module-info">
-            <span class="module-name">Deepfake</span>
-            <span class="module-desc">Ảnh & Video</span>
+            <span class="module-name">Ảnh & video</span>
+            <span class="module-desc">Dấu hiệu hình ảnh giả</span>
           </div>
           <div class="module-status" id="deepfakeStatus">
             <div class="status-dot idle"></div>
@@ -202,13 +220,14 @@
         <div class="module-header">
           <div class="module-icon phishing-icon">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-              <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
             </svg>
           </div>
           <div class="module-info">
-            <span class="module-name">Phishing</span>
-            <span class="module-desc">URL & Nội dung</span>
+            <span class="module-name">Trang web</span>
+            <span class="module-desc">Dấu hiệu trang lừa đảo</span>
           </div>
           <div class="module-status" id="phishingStatus">
             <div class="status-dot idle"></div>
@@ -231,11 +250,11 @@
     <div class="xai-panel" id="xaiPanel" style="display:none">
       <div class="xai-header">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="10"/>
-          <line x1="12" y1="8" x2="12" y2="12"/>
-          <line x1="12" y1="16" x2="12.01" y2="16"/>
+          <circle cx="12" cy="12" r="10" />
+          <line x1="12" y1="8" x2="12" y2="12" />
+          <line x1="12" y1="16" x2="12.01" y2="16" />
         </svg>
-        Giải thích AI (XAI)
+        Vì sao có kết quả này?
       </div>
       <div class="xai-factors" id="xaiFactors"></div>
     </div>
@@ -244,9 +263,9 @@
     <div class="footer-status">
       <div class="model-info">
         <div class="model-dot" id="backendDot"></div>
-        <span id="backendStatus">Backend: Chưa kết nối</span>
+        <span id="backendStatus">Đang kiểm tra kết nối…</span>
       </div>
-      <span class="version-tag">v1.0.0</span>
+      <span class="version-tag">Phiên bản 1.0.0</span>
     </div>
 
   </main>
@@ -256,11 +275,16 @@
     <div class="detail-header">
       <button class="back-btn" id="backFromDeepfake">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polyline points="15 18 9 12 15 6"/>
+          <polyline points="15 18 9 12 15 6" />
         </svg>
         Quay lại
       </button>
-      <h2 class="detail-title">Phân tích Deepfake</h2>
+      <h2 class="detail-title">Kiểm tra ảnh & video</h2>
+    </div>
+    <div class="deepfake-subtabs" id="deepfakeSubtabs" style="display:none">
+      <button type="button" class="deepfake-subtab active" id="dfTabScanner" data-df-tab="scanner">Chọn
+        ảnh/video</button>
+      <button type="button" class="deepfake-subtab" id="dfTabReport" data-df-tab="report">Kết quả quét trang</button>
     </div>
     <div class="detail-content" id="deepfakeDetailContent"></div>
   </div>
@@ -270,11 +294,11 @@
     <div class="detail-header">
       <button class="back-btn" id="backFromPhishing">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polyline points="15 18 9 12 15 6"/>
+          <polyline points="15 18 9 12 15 6" />
         </svg>
         Quay lại
       </button>
-      <h2 class="detail-title">Phân tích Phishing</h2>
+      <h2 class="detail-title">Kiểm tra trang web</h2>
     </div>
     <div class="detail-content" id="phishingDetailContent"></div>
   </div>
@@ -284,7 +308,7 @@
     <div class="detail-header">
       <button class="back-btn" id="backFromSettings">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polyline points="15 18 9 12 15 6"/>
+          <polyline points="15 18 9 12 15 6" />
         </svg>
         Quay lại
       </button>
@@ -293,9 +317,11 @@
     <div class="detail-content">
 
       <div class="settings-section">
-        <h3 class="settings-group-title">Kết nối Backend</h3>
+        <h3 class="settings-group-title">Kết nối dịch vụ</h3>
+        <p class="settings-help">Địa chỉ máy chủ phân tích. Nếu bạn không tự cài máy chủ, hãy giữ nguyên giá trị mặc
+          định.</p>
         <div class="setting-item">
-          <label class="setting-label" for="apiEndpoint">Địa chỉ API</label>
+          <label class="setting-label" for="apiEndpoint">Địa chỉ dịch vụ phân tích</label>
           <input type="text" class="setting-input" id="apiEndpoint" placeholder="http://localhost:8000" />
         </div>
         <button class="test-conn-btn" id="testConnBtn">Kiểm tra kết nối</button>
@@ -303,18 +329,18 @@
       </div>
 
       <div class="settings-section">
-        <h3 class="settings-group-title">Modules AI</h3>
+        <h3 class="settings-group-title">Tính năng kiểm tra</h3>
         <div class="setting-item detector-setting">
           <label class="setting-label" for="deepfakeDetector">Model detector Deepfake</label>
           <select class="setting-select" id="deepfakeDetector">
-            <option value="">Kết nối backend để tải danh sách model</option>
+            <option value="">Kết nối dịch vụ để tải danh sách model</option>
           </select>
-          <small class="setting-help">Chọn một model cho lần quét ảnh/video tiếp theo.</small>
+          <small class="setting-help">Model được chọn áp dụng cho lượt quét ảnh và video tiếp theo.</small>
         </div>
         <div class="toggle-item">
           <div class="toggle-info">
-            <span class="toggle-name">Phát hiện Deepfake</span>
-            <span class="toggle-desc">Phân tích hình ảnh & video</span>
+            <span class="toggle-name">Kiểm tra ảnh & video</span>
+            <span class="toggle-desc">Tìm dấu hiệu hình ảnh bị chỉnh sửa</span>
           </div>
           <label class="toggle-switch">
             <input type="checkbox" id="toggleDeepfake" checked />
@@ -323,8 +349,8 @@
         </div>
         <div class="toggle-item">
           <div class="toggle-info">
-            <span class="toggle-name">Phát hiện Phishing</span>
-            <span class="toggle-desc">Phân tích URL & nội dung</span>
+            <span class="toggle-name">Kiểm tra trang web</span>
+            <span class="toggle-desc">Tìm dấu hiệu trang giả mạo hoặc lừa đảo</span>
           </div>
           <label class="toggle-switch">
             <input type="checkbox" id="togglePhishing" checked />
@@ -333,18 +359,19 @@
         </div>
         <div class="toggle-item">
           <div class="toggle-info">
-            <span class="toggle-name">Tự động quét</span>
-            <span class="toggle-desc">Quét khi mở trang mới</span>
+            <span class="toggle-name">Tự động kiểm tra trang mới</span>
+            <span class="toggle-desc">Tự chạy kiểm tra khi bạn mở một trang</span>
           </div>
           <label class="toggle-switch">
             <input type="checkbox" id="toggleAutoScan" />
             <span class="toggle-slider"></span>
           </label>
+          <span class="setting-unavailable">Sắp có</span>
         </div>
         <div class="toggle-item">
           <div class="toggle-info">
-            <span class="toggle-name">Giải thích kết quả (XAI)</span>
-            <span class="toggle-desc">Hiển thị phân tích AI</span>
+            <span class="toggle-name">Hiển thị lý do</span>
+            <span class="toggle-desc">Cho biết những dấu hiệu ảnh hưởng đến kết quả</span>
           </div>
           <label class="toggle-switch">
             <input type="checkbox" id="toggleXai" checked />
@@ -355,6 +382,8 @@
 
       <div class="settings-section">
         <h3 class="settings-group-title">Ngưỡng cảnh báo</h3>
+        <p class="settings-help">Điều chỉnh mức điểm để hiển thị cảnh báo. Tùy chọn này áp dụng khi có điểm rủi ro phù
+          hợp.</p>
         <div class="setting-item">
           <label class="setting-label">
             Cảnh báo khi rủi ro ≥
@@ -365,15 +394,15 @@
       </div>
 
       <div class="settings-section">
-        <h3 class="settings-group-title">Thông tin Model</h3>
+        <h3 class="settings-group-title">Trạng thái bộ phân tích</h3>
         <div class="model-card-info">
           <div class="model-row">
-            <span class="model-label">Model Deepfake</span>
-            <span class="model-val" id="deepfakeModelName">MODEL_NOT_CONFIGURED</span>
+            <span class="model-label">Ảnh & video</span>
+            <span class="model-val" id="deepfakeModelName">Đang kiểm tra…</span>
           </div>
           <div class="model-row">
-            <span class="model-label">Model Phishing</span>
-            <span class="model-val" id="phishingModelName">MODEL_NOT_CONFIGURED</span>
+            <span class="model-label">Trang web</span>
+            <span class="model-val" id="phishingModelName">Đang kiểm tra…</span>
           </div>
           <div class="model-row">
             <span class="model-label">Đánh giá tổng hợp</span>
@@ -386,10 +415,26 @@
     </div>
   </div>
 
+  <!-- ===== HEATMAP ZOOM MODAL ===== -->
+  <div id="heatmapModal" class="heatmap-modal" style="display:none" role="dialog" aria-modal="true"
+    aria-label="Chi tiết bản đồ Grad-CAM">
+    <div class="heatmap-modal-backdrop" id="heatmapModalBackdrop"></div>
+    <div class="heatmap-modal-dialog">
+      <div class="heatmap-modal-head">
+        <span class="heatmap-modal-title">Bản đồ vùng chú ý (Grad-CAM)</span>
+        <button type="button" class="icon-btn" id="closeHeatmapModal" aria-label="Đóng xem ảnh">✕</button>
+      </div>
+      <img id="heatmapModalImg" alt="Bản đồ Grad-CAM phóng to" />
+      <p class="heatmap-modal-caption" id="heatmapModalCaption"></p>
+    </div>
+  </div>
   <div id="imageRegionDialog" class="region-dialog" hidden>
     <section class="region-crop-card" role="dialog" aria-modal="true" aria-labelledby="imageRegionTitle">
       <header class="region-crop-header">
-        <div><h3 id="imageRegionTitle">Chọn vùng cần quét</h3><p>Kéo chuột như công cụ Snip để khoanh vùng ảnh.</p></div>
+        <div>
+          <h3 id="imageRegionTitle">Chọn vùng cần quét</h3>
+          <p>Kéo chuột như công cụ Snip để khoanh vùng ảnh.</p>
+        </div>
         <button type="button" id="cancelImageRegion" class="region-crop-close" aria-label="Đóng">×</button>
       </header>
       <div id="imageRegionStage" class="region-crop-stage">
@@ -409,4 +454,5 @@
   <script src="../vendor/ort/ort.min.js"></script>
   <script src="popup.js"></script>
 </body>
+
 </html>

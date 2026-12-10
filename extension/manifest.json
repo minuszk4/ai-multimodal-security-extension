@@ -1,6 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Phát hiện Deepfake và Phishing",
+  "name": "TrustLens AI – Phát hiện Deepfake & Phishing",
+  "short_name": "TrustLens AI",
   "version": "1.0.0",
   "description": "AI-powered deepfake detection and phishing/scam recognition for safer browsing",
   "icons": {
@@ -17,15 +18,19 @@
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
     },
-    "default_title": "AI Web"
+    "default_title": "TrustLens AI – Phát hiện Deepfake & Phishing"
   },
   "background": {
     "service_worker": "background/service_worker.js"
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["content/content_script.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content/content_script.js"
+      ],
       "run_at": "document_idle"
     }
   ],
